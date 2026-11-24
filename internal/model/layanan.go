@@ -7,7 +7,7 @@ import (
 )
 
 type Layanan struct {
-	IDLayanan    uuid.UUID       `gorm:"type:uuid;default:gen_random_uuid();primary_key" json:"id_layanan"`
+	IDLayanan    uuid.UUID       `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id_layanan"`
 	JenisLayanan string          `gorm:"type:varchar(255);not null" json:"jenis_layanan"`
 	Tarif        decimal.Decimal `gorm:"type:decimal;not null" json:"tarif"`
 }
