@@ -9,7 +9,7 @@ import (
 type Layanan struct {
 	IDLayanan    uuid.UUID       `gorm:"type:uuid;default:gen_random_uuid();primaryKey" json:"id_layanan"`
 	JenisLayanan string          `gorm:"type:varchar(255);not null" json:"jenis_layanan"`
-	Tarif        decimal.Decimal `gorm:"type:decimal;not null" json:"tarif"`
+	Tarif        decimal.Decimal `gorm:"type:decimal(12,2);not null" json:"tarif"`
 }
 
 func (l *Layanan) BeforeCreate(tx *gorm.DB) (err error) {

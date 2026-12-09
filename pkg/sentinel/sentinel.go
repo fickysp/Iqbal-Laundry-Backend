@@ -1,0 +1,36 @@
+package sentinel
+
+import "errors"
+
+var (
+	// Umum & Auth
+	ErrValidate            = "Data tidak valid, cek kembali data anda"
+	ErrInternalServerError = errors.New("terjadi kesalahan pada server")
+	ErrInvalidCredentials  = errors.New("Email atau password salah")
+	ErrEmailIsUsed         = errors.New("Email sudah digunakan")
+	ErrUserNotFound        = errors.New("pengguna tidak ditemukan")
+	ErrUnauthorized        = errors.New("akses tidak diizinkan")
+
+	// Layanan
+	ErrLayananNameIsUsed = errors.New("layanan sudah ada")
+	ErrLayananNotFound   = errors.New("layanan tidak ditemukan")
+
+	// Voucher
+	ErrVoucherNotFound      = errors.New("voucher tidak ditemukan")
+	ErrInvalidDiscount      = errors.New("nilai diskon harus lebih besar dari 0")
+	ErrVoucherCodeIsUsed    = errors.New("kode voucher sedang aktif atau masih berlaku")
+	ErrInvalidVoucherPeriod = errors.New("tanggal akhir harus setelah tanggal mulai")
+
+	// Pengeluaran
+	ErrPengeluaranNotFound = errors.New("pengeluaran tidak ditemukan")
+	ErrInvalidNominal      = errors.New("nominal pengeluaran harus lebih besar dari 0")
+	ErrInvalidDateRange    = errors.New("rentang tanggal tidak valid")
+
+	// Kurir, Pesanan, & Storage
+	ErrPesananNotFound      = errors.New("pesanan tidak ditemukan")
+	ErrForbiddenOrderAccess = errors.New("anda tidak memiliki akses ke pesanan ini")
+	ErrInvalidStatusOrder   = errors.New("perubahan status pesanan tidak valid")
+	ErrBuktiFotoRequired    = errors.New("foto bukti serah-terima wajib dilampirkan")
+	ErrInvalidFileFormat    = errors.New("format file harus berupa .jpg, .jpeg, .png, atau .webp")
+	ErrFileTooLarge         = errors.New("ukuran file maksimal 5 MB")
+)

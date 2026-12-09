@@ -2,77 +2,121 @@ package layanan
 
 import (
 	"context"
-	"errors"
+	"log/slog"
+	"strings"
 
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/model"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/sentinel"
-	"github.com/patrickmn/go-cache"
+	"github.com/google/uuid"
 )
 
-const cacheKeyAllLayanan = "layanan:all"
+type LayananUsecase interface {
+	Create(ctx context.Context, req LayananCreateRequest) (*model.Layanan, error)
+	GetAll(ctx context.Context) ([]model.Layanan, error)
+	GetByID(ctx context.Context, id uuid.UUID) (*model.Layanan, error)
+	Update(ctx context.Context, id uuid.UUID, req UpdateLayananRequest) error
+	Delete(ctx context.Context, id uuid.UUID) error
+}
 
 type layananUsecase struct {
-	repo  LayananRepo
-	cache *cache.Cache
+	repo LayananRepository
 }
 
-type LayananUsecase interface {
-	Create(ctx context.Context, req LayananCreateRequest) error
+func NewLayananUsecase(repo LayananRepository) LayananUsecase {
+	return &layananUsecase{repo: repo}
 }
 
-func NewLayananUsecase(repo LayananRepo, c *cache.Cache) LayananUsecase {
-	return &layananUsecase{
-		repo:  repo,
-		cache: c,
+func (u *layananUsecase) Create(ctx context.Context, req LayananCreateRequest) (*model.Layanan, error) {
+	jenisClean := strings.Join(strings.Fields(req.JenisLayanan), " ")
+	existing, err := u.repo.FindByJenisLayanan(ctx, jenisClean)
+	if err != nil {
+		slog.Error("gagal mengecek duplikasi jenis layanan", "error", err, "jenis_layanan", jenisClean)
+		return nil, sentinel.ErrInternalServerError
 	}
-}
+	if existing != nil {
+		return nil, sentinel.ErrLayananNameIsUsed
+	}
 
-func (u *layananUsecase) Create(ctx context.Context, req LayananCreateRequest) error {
 	layanan := &model.Layanan{
-		JenisLayanan: req.JenisLayanan,
+		JenisLayanan: jenisClean,
 		Tarif:        req.Tarif,
 	}
+
 	if err := u.repo.Create(ctx, layanan); err != nil {
+		slog.Error("gagal membuat layanan baru", "error", err, "jenis_layanan", jenisClean)
+		return nil, sentinel.ErrInternalServerError
+	}
+
+	return layanan, nil
+}
+
+func (u *layananUsecase) GetAll(ctx context.Context) ([]model.Layanan, error) {
+	list, err := u.repo.FindAll(ctx)
+	if err != nil {
+		slog.Error("gagal mengambil daftar layanan", "error", err)
+		return nil, sentinel.ErrInternalServerError
+	}
+	return list, nil
+}
+
+func (u *layananUsecase) GetByID(ctx context.Context, id uuid.UUID) (*model.Layanan, error) {
+	layanan, err := u.repo.FindByID(ctx, id)
+	if err != nil {
+		slog.Error("gagal mengambil detail layanan", "error", err, "id_layanan", id)
+		return nil, sentinel.ErrInternalServerError
+	}
+	if layanan == nil {
+		return nil, sentinel.ErrLayananNotFound
+	}
+	return layanan, nil
+}
+
+func (u *layananUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateLayananRequest) error {
+	layanan, err := u.repo.FindByID(ctx, id)
+	if err != nil {
+		slog.Error("gagal mencari layanan sebelum update", "error", err, "id_layanan", id)
+		return sentinel.ErrInternalServerError
+	}
+	if layanan == nil {
+		return sentinel.ErrLayananNotFound
+	}
+
+	if req.JenisLayanan != nil {
+		jenisClean := strings.Join(strings.Fields(*req.JenisLayanan), " ")
+		if strings.EqualFold(jenisClean, layanan.JenisLayanan) {
+			if jenisClean == layanan.JenisLayanan {
+				req.JenisLayanan = nil
+			} else {
+				req.JenisLayanan = &jenisClean
+			}
+		} else {
+			existing, err := u.repo.FindByJenisLayanan(ctx, jenisClean)
+			if err != nil {
+				slog.Error("gagal mengecek duplikasi jenis layanan", "error", err, "jenis_layanan", jenisClean)
+				return sentinel.ErrInternalServerError
+			}
+			if existing != nil {
+				return sentinel.ErrLayananNameIsUsed
+			}
+			req.JenisLayanan = &jenisClean
+		}
+	}	
+
+	if req.JenisLayanan == nil && req.Tarif == nil {
+		return nil
+	}
+
+	if err := u.repo.Update(ctx, id, req); err != nil {
+		slog.Error("gagal memperbarui layanan", "error", err, "id_layanan", id)
 		return err
 	}
-	u.cache.Delete(cacheKeyAllLayanan)
 	return nil
 }
 
-func (u *layananUsecase) GetLayananById(ctx context.Context, id string) (*LayananResponse, error) {
-	resp, err := u.repo.GetById(ctx, id)
-	if resp == nil && err != nil {
-		return &LayananResponse{}, sentinel.ErrInternalServerError
-	} else if resp == nil && err == nil {
-		return &LayananResponse{}, errors.New("Layanan tidak ditemukan")
+func (u *layananUsecase) Delete(ctx context.Context, id uuid.UUID) error {
+	if err := u.repo.Delete(ctx, id); err != nil {
+		slog.Error("gagal menghapus layanan", "error", err, "id_layanan", id)
+		return err
 	}
-
-	return &LayananResponse{
-		IDLayanan:    resp.IDLayanan.String(),
-		JenisLayanan: resp.JenisLayanan,
-		Tarif:        resp.Tarif,
-	}, nil
-}
-
-func (u *layananUsecase) GetAllLayanan(ctx context.Context) ([]LayananResponse, error) {
-	if cached, found := u.cache.Get(cacheKeyAllLayanan); found {
-		return cached.([]LayananResponse), nil
-	}
-
-	resp, err := u.repo.GetAll(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	var data []LayananResponse
-	for _, lay := range resp {
-		data = append(data, LayananResponse{
-			IDLayanan:    lay.IDLayanan.String(),
-			JenisLayanan: lay.JenisLayanan,
-			Tarif:        lay.Tarif,
-		})
-	}
-
-	u.cache.Set(cacheKeyAllLayanan, data, cache.DefaultExpiration)
-	return data, nil
+	return nil
 }
