@@ -5,10 +5,23 @@ type LoginRequest struct {
 	Password   string `json:"password" binding:"required,min=8"`
 	RememberMe bool   `json:"remember_me"`
 }
+type RegisterRequest struct {
+	Email       string `json:"email" binding:"required,email"`
+	Password    string `json:"password" binding:"required,min=8"`
+	NamaLengkap string `json:"nama_lengkap" binding:"required"`
+	NoTelp      string `json:"no_telp" binding:"required"`
+}
+type InternalRegisterRequest struct {
+	Email       string `json:"email" binding:"required,email"`
+	Password    string `json:"password" binding:"required,min=8"`
+	NamaLengkap string `json:"nama_lengkap" binding:"required"`
+	NoTelp      string `json:"no_telp" binding:"required"`
+	Role        string `json:"role" binding:"required,oneof=admin kurir"`
+}
 
 type LoginResponse struct {
-	AccessToken  string      `json:"access_token"`
-	RefreshToken string      `json:"refresh_token"`
+	AccessToken  string      `json:"-"`
+	RefreshToken string      `json:"-"`
 	ID           string      `json:"user_id"`
 	Email        string      `json:"email"`
 	Role         string      `json:"role"`
@@ -16,6 +29,22 @@ type LoginResponse struct {
 }
 type DataAccount struct {
 	Account any `json:"account"`
+}
+
+type RefreshResponse struct {
+	AccessToken string `json:"-"`
+}
+
+type DefaultResponse struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Error   any    `json:"error,omitempty"`
+	Data    any    `json:"data,omitempty"`
+}
+type SuccessResponse struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
 }
 
 // type AdminProfile struct {

@@ -6,16 +6,17 @@ import (
 	"errors"
 
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/model"
+	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/sentinel"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
 type AuthRepository interface {
-	Create(ctx context.Context, user *model.User) (string, error)
+	Create(ctx context.Context, user *model.User) error
 	FindByEmail(ctx context.Context, email string) (*model.User, error)
 	FindById(ctx context.Context, id string) (*model.User, error)
 	UpdateRefreshToken(ctx context.Context, userID uuid.UUID, refreshToken string) error
-	FindByRefreshToken(ctx context.Context, refreshToken string) (*model.User, error)
+	Logout(ctx context.Context, userID uuid.UUID) error
 }
 
 type authRepository struct {
@@ -26,11 +27,8 @@ func NewAuthRepository(db *gorm.DB) AuthRepository {
 	return &authRepository{db: db}
 }
 
-func (r *authRepository) Create(ctx context.Context, user *model.User) (string, error) {
-	if err := r.db.WithContext(ctx).Create(user).Error; err != nil {
-		return "", err
-	}
-	return user.IDUser.String(), nil
+func (r *authRepository) Create(ctx context.Context, user *model.User) error {
+	return r.db.WithContext(ctx).Create(user).Error
 }
 
 func (r *authRepository) FindByEmail(ctx context.Context, email string) (*model.User, error) {
@@ -59,17 +57,21 @@ func (r *authRepository) FindById(ctx context.Context, id string) (*model.User, 
 func (r *authRepository) UpdateRefreshToken(ctx context.Context, userID uuid.UUID, refreshToken string) error {
 	return r.db.WithContext(ctx).Model(&model.User{}).
 		Where("id_user = ?", userID).
-		Update("refresh_token", refreshToken).Error
+		UpdateColumn("refresh_token", refreshToken).Error
 }
 
-func (r *authRepository) FindByRefreshToken(ctx context.Context, refreshToken string) (*model.User, error) {
-	var user model.User
-	err := r.db.WithContext(ctx).Where("refresh_token = ?", refreshToken).First(&user).Error
-	if err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {
-			return nil, nil
-		}
-		return nil, err
+func (r *authRepository) Logout(ctx context.Context, userID uuid.UUID) error {
+	result := r.db.WithContext(ctx).
+		Model(&model.User{}).
+		Where("id_user = ?", userID).
+		Update("refresh_token", nil)
+
+	if result.Error != nil {
+		return result.Error
 	}
-	return &user, nil
+	if result.RowsAffected == 0 {
+		return sentinel.ErrUserNotFound
+	}
+
+	return nil
 }

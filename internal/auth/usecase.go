@@ -5,34 +5,47 @@ import (
 	"errors"
 	"log/slog"
 
-	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/accounts"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/model"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/bcrypt"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/jwt"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/sentinel"
+	"github.com/google/uuid"
 )
 
 type AuthUsecase interface {
 	Login(ctx context.Context, jwtSecret, refreshSecret string, req LoginRequest) (*LoginResponse, error)
-}
-type authUsecase struct {
-	accountRepo accounts.AccountRepository
-	authRepo    AuthRepository
+	UserRegister(ctx context.Context, req RegisterRequest) error
+	InternalRegister(ctx context.Context, req InternalRegisterRequest) error
+	Logout(ctx context.Context, userId uuid.UUID) error
+	Refresh(ctx context.Context, token, jwtSecret, refreshSecret string) (*RefreshResponse, error)
 }
 
-func NewAuthUsecase(accR accounts.AccountRepository, ar AuthRepository) AuthUsecase {
+type PelangganRepo interface {
+	RegistrasiPelanggan(ctx context.Context, pel *model.Pelanggan) error
+	RegistrasiPelangganTx(ctx context.Context, user *model.User, pel *model.Pelanggan) error
+	FindPelangganByUserID(ctx context.Context, userID uuid.UUID) (*model.Pelanggan, error)
+}
+
+type authUsecase struct {
+	pelangganRepo PelangganRepo
+	authRepo      AuthRepository
+}
+
+func NewAuthUsecase(pr PelangganRepo, ar AuthRepository) AuthUsecase {
 	return &authUsecase{
-		accountRepo: accR,
-		authRepo:    ar,
+		pelangganRepo: pr,
+		authRepo:      ar,
 	}
 }
 
 func (u *authUsecase) Login(ctx context.Context, jwtSecret, refreshSecret string, req LoginRequest) (*LoginResponse, error) {
 	user, err := u.authRepo.FindByEmail(ctx, req.Email)
-	if user == nil && err != nil {
+	if err != nil {
+		slog.Error("gagal mencari user berdasarkan email", "error", err, "email", req.Email)
 		return nil, sentinel.ErrInternalServerError
-	} else if user == nil && err == nil {
-		slog.Warn("login failed: user not found", "email", req.Email)
+	}
+	if user == nil {
+		slog.Warn("login gagal: user tidak ditemukan", "email", req.Email)
 		return nil, sentinel.ErrUserNotFound
 	}
 
@@ -41,50 +54,35 @@ func (u *authUsecase) Login(ctx context.Context, jwtSecret, refreshSecret string
 	}
 
 	var accountData any
-	var accountID string
+	accountData = user
 
-	switch user.Role {
-	case model.AdminRole:
-		admin, err := u.accountRepo.FindAdminByUserID(ctx, user.IDUser)
-		if err == nil && admin != nil {
-			accountData = admin
-			accountID = admin.IDAdmin.String()
-		}
-	case model.KurirRole:
-		kurir, err := u.accountRepo.FindKurirByUserID(ctx, user.IDUser)
-		if err == nil && kurir != nil {
-			accountData = kurir
-			accountID = kurir.IDKurir.String()
-		}
-	default:
-		pelanggan, err := u.accountRepo.FindPelangganByUserID(ctx, user.IDUser)
+	if user.Role == model.UserRole {
+		pelanggan, err := u.pelangganRepo.FindPelangganByUserID(ctx, user.IDUser)
 		if err != nil {
-			slog.Error("gagal mengambil data pelanggan: ", "error", err,
-				slog.String("id_user", user.IDUser.String()))
-			return nil, errors.New("Gagal mengambil data pelanggan")
+			slog.Error("gagal mengambil data pelanggan", "error", err, "id_user", user.IDUser.String())
+			return nil, errors.New("gagal mengambil data pelanggan")
 		}
 		accountData = pelanggan
-		accountID = pelanggan.IDPelanggan.String()
 	}
 
 	data := &DataAccount{
 		Account: accountData,
 	}
 
-	accessToken, err := jwt.GenerateAccessToken(user.IDUser.String(), accountID, string(user.Role), jwtSecret)
+	accessToken, err := jwt.GenerateAccessToken(user.IDUser.String(), string(user.Role), user.UpdatedAt, jwtSecret)
 	if err != nil {
-		slog.Error("gagal membuat access token: ", "error", err)
+		slog.Error("gagal membuat access token", "error", err)
 		return nil, sentinel.ErrInternalServerError
 	}
 
-	refreshToken, err := jwt.GenerateRefreshToken(user.IDUser.String(), refreshSecret)
+	refreshToken, err := jwt.GenerateRefreshToken(user.IDUser.String(), string(user.Role), user.UpdatedAt, refreshSecret, req.RememberMe)
 	if err != nil {
-		slog.Error("gagal membuat refresh token: ", "error", err)
+		slog.Error("gagal membuat refresh token", "error", err)
 		return nil, sentinel.ErrInternalServerError
 	}
 
 	if err := u.authRepo.UpdateRefreshToken(ctx, user.IDUser, refreshToken); err != nil {
-		slog.Error("gagal menyimpan refresh token: ", "error", err)
+		slog.Error("gagal menyimpan refresh token", "error", err)
 		return nil, sentinel.ErrInternalServerError
 	}
 
@@ -95,5 +93,111 @@ func (u *authUsecase) Login(ctx context.Context, jwtSecret, refreshSecret string
 		Email:        user.Email,
 		Role:         string(user.Role),
 		Data:         *data,
+	}, nil
+}
+
+func (u *authUsecase) UserRegister(ctx context.Context, req RegisterRequest) error {
+	result, err := u.authRepo.FindByEmail(ctx, req.Email)
+	if err != nil {
+		return err
+	}
+	if result != nil {
+		return sentinel.ErrEmailIsUsed
+	}
+
+	passwordHash, err := bcrypt.HashPassword(req.Password)
+	if err != nil {
+		slog.Error("gagal melakukan hash password", "error", err, "email", req.Email)
+		return err
+	}
+
+	user := &model.User{
+		Email:       req.Email,
+		Password:    passwordHash,
+		NamaLengkap: req.NamaLengkap,
+		NoTelp:      req.NoTelp,
+		Role:        model.UserRole,
+	}
+
+	pelanggan := &model.Pelanggan{}
+
+	if err := u.pelangganRepo.RegistrasiPelangganTx(ctx, user, pelanggan); err != nil {
+		slog.Error("gagal mendaftarkan pengguna dan pelanggan", "error", err, "email", req.Email)
+		return err
+	}
+
+	return nil
+}
+
+func (u *authUsecase) InternalRegister(ctx context.Context, req InternalRegisterRequest) error {
+	result, err := u.authRepo.FindByEmail(ctx, req.Email)
+	if err != nil {
+		return err
+	}
+	if result != nil {
+		return sentinel.ErrEmailIsUsed
+	}
+
+	passwordHash, err := bcrypt.HashPassword(req.Password)
+	if err != nil {
+		slog.Error("gagal melakukan hash password", "error", err, "email", req.Email)
+		return err
+	}
+
+	user := &model.User{
+		Email:       req.Email,
+		Password:    passwordHash,
+		NamaLengkap: req.NamaLengkap,
+		NoTelp:      req.NoTelp,
+		Role:        model.Role(req.Role),
+	}
+
+	if err := u.authRepo.Create(ctx, user); err != nil {
+		slog.Error("gagal mendaftarkan "+string(user.Role), "error", err, "email", req.Email)
+		return err
+	}
+
+	return nil
+}
+
+func (u *authUsecase) Logout(ctx context.Context, userId uuid.UUID) error {
+	return u.authRepo.Logout(ctx, userId)
+}
+
+func (u *authUsecase) Refresh(ctx context.Context, token, jwtSecret, refreshSecret string) (*RefreshResponse, error) {
+	claims, err := jwt.ValidateAuthToken(token, refreshSecret)
+	if err != nil {
+		slog.Warn("refresh token tidak valid atau kedaluwarsa", "error", err)
+		return nil, sentinel.ErrUnauthorized
+	}
+
+	if claims.Type != "refresh_token" {
+		slog.Warn("tipe token tidak valid, harus refresh token", "id_user", claims.IDUser)
+		return nil, sentinel.ErrUnauthorized
+	}
+
+	user, err := u.authRepo.FindById(ctx, claims.IDUser)
+	if err != nil {
+		slog.Error("gagal mencari user saat refresh token", "error", err, "id_user", claims.IDUser)
+		return nil, sentinel.ErrInternalServerError
+	}
+	if user == nil {
+		slog.Warn("user tidak ditemukan", "id_user", claims.IDUser)
+		return nil, sentinel.ErrUserNotFound
+	}
+
+	if user.RefreshToken == nil || *user.RefreshToken != token || user.UpdatedAt.UTC().UnixMicro() != claims.UpdatedAt {
+		slog.Warn("token tidak valid atau data user telah berubah", "id_user", claims.IDUser)
+		return nil, sentinel.ErrUnauthorized
+	}
+
+	accessToken, err := jwt.GenerateAccessToken(user.IDUser.String(), string(user.Role), user.UpdatedAt, jwtSecret)
+	if err != nil {
+		slog.Error("gagal generate access token baru", "error", err, "id_user", user.IDUser.String())
+		return nil, sentinel.ErrInternalServerError
+	}
+
+	return &RefreshResponse{
+		AccessToken: accessToken,
 	}, nil
 }
