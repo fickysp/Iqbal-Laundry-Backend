@@ -55,7 +55,11 @@ func (h *LayananHandler) Create(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		if errors.Is(err, sentinel.ErrInvalidTarif) {
+			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
+			return
+		}
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -65,7 +69,7 @@ func (h *LayananHandler) Create(c *gin.Context) {
 func (h *LayananHandler) GetAll(c *gin.Context) {
 	res, err := h.usecase.GetAll(c.Request.Context())
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -85,7 +89,7 @@ func (h *LayananHandler) GetByID(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -109,7 +113,8 @@ func (h *LayananHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if err := h.usecase.Update(c.Request.Context(), id, req); err != nil {
+	res, err := h.usecase.Update(c.Request.Context(), id, req)
+	if err != nil {
 		if errors.Is(err, sentinel.ErrLayananNotFound) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
@@ -118,11 +123,15 @@ func (h *LayananHandler) Update(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		if errors.Is(err, sentinel.ErrInvalidTarif) {
+			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
+			return
+		}
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusOK, "Layanan berhasil diperbarui", nil)
+	helper.SuccessResponse(c, http.StatusOK, "Layanan berhasil diperbarui", res)
 }
 
 func (h *LayananHandler) Delete(c *gin.Context) {
@@ -137,7 +146,7 @@ func (h *LayananHandler) Delete(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 

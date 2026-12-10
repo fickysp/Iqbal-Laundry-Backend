@@ -17,7 +17,7 @@ type VoucherUsecase interface {
 	GetAll(ctx context.Context, onlyActive bool) ([]model.Voucher, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*model.Voucher, error)
 	Validate(ctx context.Context, req VoucherValidateRequest) (*VoucherValidateResponse, error)
-	Update(ctx context.Context, id uuid.UUID, req UpdateVoucherRequest) error
+	Update(ctx context.Context, id uuid.UUID, req UpdateVoucherRequest) (*model.Voucher, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
@@ -122,18 +122,18 @@ func (u *voucherUsecase) Validate(ctx context.Context, req VoucherValidateReques
 	}, nil
 }
 
-func (u *voucherUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateVoucherRequest) error {
+func (u *voucherUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateVoucherRequest) (*model.Voucher, error) {
 	existing, err := u.repo.FindByID(ctx, id)
 	if err != nil {
 		slog.Error("gagal mengambil voucher sebelum update", "error", err, "id_voucher", id)
-		return sentinel.ErrInternalServerError
+		return nil, sentinel.ErrInternalServerError
 	}
 	if existing == nil {
-		return sentinel.ErrVoucherNotFound
+		return nil, sentinel.ErrVoucherNotFound
 	}
 
 	if req.NilaiDiskon != nil && req.NilaiDiskon.LessThanOrEqual(decimal.Zero) {
-		return sentinel.ErrInvalidDiscount
+		return nil, sentinel.ErrInvalidDiscount
 	}
 
 	targetKode := existing.Kode
@@ -156,7 +156,7 @@ func (u *voucherUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateVou
 		akhir = *req.TanggalAkhir
 	}
 	if !akhir.After(mulai) {
-		return sentinel.ErrInvalidVoucherPeriod
+		return nil, sentinel.ErrInvalidVoucherPeriod
 	}
 
 	now := time.Now()
@@ -164,22 +164,28 @@ func (u *voucherUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateVou
 		dup, err := u.repo.FindUnexpiredByKode(ctx, targetKode, now, &id)
 		if err != nil {
 			slog.Error("gagal mengecek duplikasi kode voucher saat update", "error", err, "kode", targetKode)
-			return sentinel.ErrInternalServerError
+			return nil, sentinel.ErrInternalServerError
 		}
 		if dup != nil {
-			return sentinel.ErrVoucherCodeIsUsed
+			return nil, sentinel.ErrVoucherCodeIsUsed
 		}
 	}
 
 	if req.Kode == nil && req.NilaiDiskon == nil && req.TanggalMulai == nil && req.TanggalAkhir == nil {
-		return nil
+		return existing, nil
 	}
 
 	if err := u.repo.Update(ctx, id, req); err != nil {
 		slog.Error("gagal memperbarui voucher", "error", err, "id_voucher", id)
-		return err
+		return nil, err
 	}
-	return nil
+
+	updated, err := u.repo.FindByID(ctx, id)
+	if err != nil {
+		slog.Error("gagal mengambil voucher setelah update", "error", err, "id_voucher", id)
+		return nil, sentinel.ErrInternalServerError
+	}
+	return updated, nil
 }
 
 func (u *voucherUsecase) Delete(ctx context.Context, id uuid.UUID) error {

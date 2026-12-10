@@ -12,7 +12,7 @@ import (
 )
 
 type KurirUsecase interface {
-	GetAllKurir(ctx context.Context, isActive *bool) ([]model.User, error)
+	GetAllKurir(ctx context.Context, isActive *bool) ([]KurirListResponse, error)
 	UpdateStatusAktif(ctx context.Context, kurirID uuid.UUID, isActive bool) error
 	GetTugasHariIni(ctx context.Context, kurirID uuid.UUID) ([]TugasKurirResponse, error)
 	UpdateStatusPesanan(ctx context.Context, kurirID uuid.UUID, pesananID uuid.UUID, req UpdateStatusPesananRequest, fileInput *supabase.FileUploadInput) error
@@ -30,22 +30,34 @@ func NewKurirUsecase(repo KurirRepository, storage supabase.SupabaseStorage) Kur
 	}
 }
 
-func (u *kurirUsecase) GetAllKurir(ctx context.Context, isActive *bool) ([]model.User, error) {
+func (u *kurirUsecase) GetAllKurir(ctx context.Context, isActive *bool) ([]KurirListResponse, error) {
+	var list []model.User
+	var err error
 	if isActive != nil {
-		list, err := u.repo.FindKurirByStatus(ctx, *isActive)
+		list, err = u.repo.FindKurirByStatus(ctx, *isActive)
 		if err != nil {
 			slog.Error("gagal mengambil daftar kurir berdasarkan status", "error", err, "is_active", *isActive)
 			return nil, sentinel.ErrInternalServerError
 		}
-		return list, nil
+	} else {
+		list, err = u.repo.FindAllKurir(ctx)
+		if err != nil {
+			slog.Error("gagal mengambil semua daftar kurir", "error", err)
+			return nil, sentinel.ErrInternalServerError
+		}
 	}
 
-	list, err := u.repo.FindAllKurir(ctx)
-	if err != nil {
-		slog.Error("gagal mengambil semua daftar kurir", "error", err)
-		return nil, sentinel.ErrInternalServerError
+	res := make([]KurirListResponse, 0, len(list))
+	for _, k := range list {
+		res = append(res, KurirListResponse{
+			IDUser:      k.IDUser,
+			NamaLengkap: k.NamaLengkap,
+			Email:       k.Email,
+			NoTelp:      k.NoTelp,
+			IsActive:    k.IsActive,
+		})
 	}
-	return list, nil
+	return res, nil
 }
 
 func (u *kurirUsecase) UpdateStatusAktif(ctx context.Context, kurirID uuid.UUID, isActive bool) error {
@@ -80,6 +92,13 @@ func (u *kurirUsecase) GetTugasHariIni(ctx context.Context, kurirID uuid.UUID) (
 		if p.Pelanggan.User != nil {
 			nama = p.Pelanggan.User.NamaLengkap
 			noTelp = p.Pelanggan.User.NoTelp
+		} else {
+			if p.Pelanggan.NamaTamu != nil {
+				nama = *p.Pelanggan.NamaTamu
+			}
+			if p.Pelanggan.NoTelp != nil {
+				noTelp = *p.Pelanggan.NoTelp
+			}
 		}
 
 		alamat := p.AlamatJemput

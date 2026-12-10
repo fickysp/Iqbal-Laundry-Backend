@@ -17,7 +17,7 @@ type PesananUsecase interface {
 	CreatePesanan(ctx context.Context, userID *uuid.UUID, req CreatePesananRequest) (*PesananResponse, error)
 	LacakPesanan(ctx context.Context, req LacakPesananRequest) (*LacakPesananResponse, error)
 	GetByID(ctx context.Context, idPesanan uuid.UUID) (*PesananResponse, error)
-	GetPesananSaya(ctx context.Context, userID uuid.UUID, page, limit int) ([]PesananResponse, int64, error)
+	GetPesananSaya(ctx context.Context, userID uuid.UUID, status *model.StatusPesanan, page, limit int) ([]PesananResponse, int64, error)
 	GetAllPesanan(ctx context.Context, status *model.StatusPesanan, page, limit int) ([]PesananResponse, int64, error)
 	UpdateStatusAdmin(ctx context.Context, idPesanan uuid.UUID, req UpdateStatusPesananAdminRequest) (*PesananResponse, error)
 }
@@ -59,29 +59,19 @@ func (u *pesananUsecase) CreatePesanan(ctx context.Context, userID *uuid.UUID, r
 			}
 		}
 	} else {
-		// Guest checkout: nama dan no_telp wajib ada
+		// Guest checkout: nama dan no_telp wajib ada, dibuat sebagai entri pelanggan tanpa id_user
 		if req.NamaPemesan == nil || strings.TrimSpace(*req.NamaPemesan) == "" ||
 			req.NoTelp == nil || strings.TrimSpace(*req.NoTelp) == "" {
 			return nil, errors.New("nama_pemesan dan no_telp wajib diisi untuk pemesanan tamu")
 		}
 		cleanPhone := strings.TrimSpace(*req.NoTelp)
 		cleanName := strings.TrimSpace(*req.NamaPemesan)
-		dummyEmail := "guest_" + uuid.New().String()[:8] + "@iqballaundry.local"
-
-		dummyUser := &model.User{
-			IDUser:      uuid.New(),
-			NamaLengkap: cleanName,
-			Email:       dummyEmail,
-			NoTelp:      cleanPhone,
-			Password:    uuid.New().String(), // dummy non-login password
-			Role:        model.UserRole,
-			IsActive:    true,
-		}
 
 		pel = &model.Pelanggan{
 			IDPelanggan: uuid.New(),
-			UserID:      &dummyUser.IDUser,
-			User:        dummyUser,
+			UserID:      nil,
+			NamaTamu:    &cleanName,
+			NoTelp:      &cleanPhone,
 			Alamat:      &req.AlamatJemput,
 			Latitude:    req.Latitude,
 			Longitude:   req.Longitude,
@@ -105,12 +95,18 @@ func (u *pesananUsecase) CreatePesanan(ctx context.Context, userID *uuid.UUID, r
 	diskon := decimal.Zero
 	if req.IDVoucher != nil {
 		voucher, err := u.repo.FindVoucherByID(ctx, *req.IDVoucher)
-		if err == nil && voucher != nil {
-			now := time.Now()
-			if now.After(voucher.TanggalMulai) && now.Before(voucher.TanggalAkhir) {
-				diskon = voucher.NilaiDiskon
-			}
+		if err != nil {
+			slog.Error("gagal mencari voucher pesanan", "error", err, "id_voucher", *req.IDVoucher)
+			return nil, sentinel.ErrInternalServerError
 		}
+		if voucher == nil {
+			return nil, sentinel.ErrVoucherNotFound
+		}
+		now := time.Now()
+		if now.Before(voucher.TanggalMulai) || now.After(voucher.TanggalAkhir) {
+			return nil, sentinel.ErrInvalidVoucherPeriod
+		}
+		diskon = voucher.NilaiDiskon
 	}
 
 	total := hargaLayanan.Add(biayaLogistik).Sub(diskon)
@@ -161,16 +157,24 @@ func (u *pesananUsecase) LacakPesanan(ctx context.Context, req LacakPesananReque
 		return nil, sentinel.ErrPesananNotFound
 	}
 
-	// Validasi kepemilikan nomor telepon
+	// Validasi kepemilikan nomor telepon (user terdaftar atau tamu)
 	noTelpPelanggan := ""
 	namaPelanggan := "Pelanggan"
 	if pesanan.Pelanggan.User != nil {
 		noTelpPelanggan = pesanan.Pelanggan.User.NoTelp
 		namaPelanggan = pesanan.Pelanggan.User.NamaLengkap
+	} else {
+		if pesanan.Pelanggan.NoTelp != nil {
+			noTelpPelanggan = *pesanan.Pelanggan.NoTelp
+		}
+		if pesanan.Pelanggan.NamaTamu != nil && strings.TrimSpace(*pesanan.Pelanggan.NamaTamu) != "" {
+			namaPelanggan = *pesanan.Pelanggan.NamaTamu
+		}
 	}
 
-	cleanReqPhone := strings.TrimSpace(req.NoTelp)
-	if !strings.HasSuffix(noTelpPelanggan, cleanReqPhone) && !strings.HasSuffix(cleanReqPhone, noTelpPelanggan) {
+	cleanStoredPhone := normalizePhone(noTelpPelanggan)
+	cleanReqPhone := normalizePhone(req.NoTelp)
+	if cleanStoredPhone == "" || cleanReqPhone == "" || cleanStoredPhone != cleanReqPhone {
 		return nil, sentinel.ErrPesananNotFound
 	}
 
@@ -179,13 +183,13 @@ func (u *pesananUsecase) LacakPesanan(ctx context.Context, req LacakPesananReque
 		statusBayar = string(trx.StatusPembayaran)
 	}
 
-	riwayat := buildStatusSteps(pesanan.StatusPesanan, pesanan.CreatedAt, pesanan.TanggalSelesai)
+	riwayat := buildStatusSteps(pesanan.StatusPesanan, pesanan.CreatedAt, pesanan.TanggalSelesai, pesanan.BuktiPengiriman)
 
 	return &LacakPesananResponse{
 		IDPesanan:               pesanan.IDPesanan,
 		StatusPesanan:           pesanan.StatusPesanan,
 		NamaPelangganDisamarkan: maskName(namaPelanggan),
-		NoTelpDisamarkan:        maskPhone(noTelpPelanggan),
+		NoTelpDisamarkan:        maskPhone(strings.TrimSpace(noTelpPelanggan)),
 		JenisCucian:             pesanan.JenisCucian,
 		Berat:                   pesanan.Berat,
 		TotalHarga:              pesanan.TotalHarga,
@@ -207,8 +211,8 @@ func (u *pesananUsecase) GetByID(ctx context.Context, idPesanan uuid.UUID) (*Pes
 	return toPesananResponse(p, trx), nil
 }
 
-func (u *pesananUsecase) GetPesananSaya(ctx context.Context, userID uuid.UUID, page, limit int) ([]PesananResponse, int64, error) {
-	list, total, err := u.repo.FindByUser(ctx, userID, page, limit)
+func (u *pesananUsecase) GetPesananSaya(ctx context.Context, userID uuid.UUID, status *model.StatusPesanan, page, limit int) ([]PesananResponse, int64, error) {
+	list, total, err := u.repo.FindByUser(ctx, userID, status, page, limit)
 	if err != nil {
 		slog.Error("gagal mengambil riwayat pesanan pelanggan", "error", err, "user_id", userID)
 		return nil, 0, sentinel.ErrInternalServerError
@@ -236,6 +240,19 @@ func (u *pesananUsecase) GetAllPesanan(ctx context.Context, status *model.Status
 }
 
 func (u *pesananUsecase) UpdateStatusAdmin(ctx context.Context, idPesanan uuid.UUID, req UpdateStatusPesananAdminRequest) (*PesananResponse, error) {
+	existing, _, err := u.repo.FindByID(ctx, idPesanan)
+	if err != nil {
+		slog.Error("gagal mencari pesanan sebelum update status admin", "error", err, "id_pesanan", idPesanan)
+		return nil, sentinel.ErrInternalServerError
+	}
+	if existing == nil {
+		return nil, sentinel.ErrPesananNotFound
+	}
+
+	if err := validateAdminTransition(existing.StatusPesanan, req.StatusPesanan); err != nil {
+		return nil, err
+	}
+
 	if err := u.repo.UpdateStatusAdmin(ctx, idPesanan, req.StatusPesanan, req.IDKurirJemput, req.IDKurirAntar); err != nil {
 		slog.Error("gagal memperbarui status pesanan oleh admin", "error", err, "id_pesanan", idPesanan)
 		return nil, err
@@ -286,6 +303,8 @@ func toPesananResponse(p *model.Pesanan, trx *model.Transaksi) *PesananResponse 
 	return &PesananResponse{
 		IDPesanan:      p.IDPesanan,
 		StatusPesanan:  p.StatusPesanan,
+		IDKurirJemput:  p.IDKurirJemput,
+		IDKurirAntar:   p.IDKurirAntar,
 		JenisCucian:    p.JenisCucian,
 		Berat:          p.Berat,
 		BiayaLogistik:  p.BiayaLogistik,
@@ -304,33 +323,85 @@ func toPesananResponse(p *model.Pesanan, trx *model.Transaksi) *PesananResponse 
 	}
 }
 
-func buildStatusSteps(current model.StatusPesanan, createdAt time.Time, selesaiAt *time.Time) []StatusStep {
-	canonicalFlow := []model.StatusPesanan{
-		model.StatusMenungguPenjemputan,
-		model.StatusDijemput,
-		model.StatusDiterima,
-		model.StatusDiproses,
-		model.StatusSiapDiantar,
-		model.StatusSedangDiantar,
-		model.StatusSelesai,
+var mainOrderFlow = []model.StatusPesanan{
+	model.StatusMenungguPenjemputan,
+	model.StatusDijemput,
+	model.StatusDiterima,
+	model.StatusDiproses,
+	model.StatusSiapDiantar,
+	model.StatusSedangDiantar,
+	model.StatusSelesai,
+}
+
+func validateAdminTransition(current, target model.StatusPesanan) error {
+	if current == target {
+		return nil
 	}
 
-	currentIndex := -1
-	for idx, s := range canonicalFlow {
-		if s == current {
-			currentIndex = idx
-			break
+	if current == model.StatusSelesai || current == model.StatusDibatalkan {
+		return sentinel.ErrInvalidStatusOrder
+	}
+
+	if current == model.StatusMenungguPembayaranBatal {
+		if target == model.StatusDibatalkan {
+			return nil
+		}
+		return sentinel.ErrInvalidStatusOrder
+	}
+
+	if target == model.StatusMenungguPembayaranBatal || target == model.StatusDibatalkan {
+		return nil
+	}
+
+	currIdx := statusFlowIndex(current)
+	targetIdx := statusFlowIndex(target)
+	if currIdx == -1 || targetIdx == -1 || targetIdx <= currIdx {
+		return sentinel.ErrInvalidStatusOrder
+	}
+
+	return nil
+}
+
+func statusFlowIndex(s model.StatusPesanan) int {
+	for idx, item := range mainOrderFlow {
+		if item == s {
+			return idx
+		}
+	}
+	return -1
+}
+
+func buildStatusSteps(current model.StatusPesanan, createdAt time.Time, selesaiAt *time.Time, bukti []model.BuktiPengiriman) []StatusStep {
+	currentIndex := statusFlowIndex(current)
+
+	var dijemputAt *time.Time
+	var antarSelesaiAt *time.Time
+	for i := range bukti {
+		b := &bukti[i]
+		if b.Tipe == model.TipePenjemputan && dijemputAt == nil {
+			t := b.WaktuSerah
+			dijemputAt = &t
+		}
+		if b.Tipe == model.TipePengantaran && antarSelesaiAt == nil {
+			t := b.WaktuSerah
+			antarSelesaiAt = &t
 		}
 	}
 
-	steps := make([]StatusStep, 0, len(canonicalFlow))
-	for idx, s := range canonicalFlow {
+	steps := make([]StatusStep, 0, len(mainOrderFlow))
+	for idx, s := range mainOrderFlow {
 		isDone := currentIndex >= idx
 		var t *time.Time
 		if idx == 0 {
 			t = &createdAt
-		} else if s == model.StatusSelesai && isDone && selesaiAt != nil {
-			t = selesaiAt
+		} else if s == model.StatusDijemput && isDone && dijemputAt != nil {
+			t = dijemputAt
+		} else if s == model.StatusSelesai && isDone {
+			if selesaiAt != nil {
+				t = selesaiAt
+			} else if antarSelesaiAt != nil {
+				t = antarSelesaiAt
+			}
 		}
 
 		steps = append(steps, StatusStep{
@@ -340,6 +411,20 @@ func buildStatusSteps(current model.StatusPesanan, createdAt time.Time, selesaiA
 		})
 	}
 	return steps
+}
+
+func normalizePhone(phone string) string {
+	var b strings.Builder
+	for _, r := range strings.TrimSpace(phone) {
+		if r >= '0' && r <= '9' {
+			b.WriteRune(r)
+		}
+	}
+	digits := b.String()
+	if strings.HasPrefix(digits, "62") && len(digits) > 2 {
+		digits = "0" + digits[2:]
+	}
+	return digits
 }
 
 func maskName(name string) string {
@@ -355,8 +440,11 @@ func maskName(name string) string {
 
 func maskPhone(phone string) string {
 	phone = strings.TrimSpace(phone)
-	if len(phone) <= 6 {
+	if len(phone) <= 4 {
 		return phone
+	}
+	if len(phone) <= 8 {
+		return phone[:2] + strings.Repeat("*", len(phone)-4) + phone[len(phone)-2:]
 	}
 	return phone[:4] + strings.Repeat("*", len(phone)-8) + phone[len(phone)-4:]
 }

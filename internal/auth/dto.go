@@ -1,5 +1,7 @@
 package auth
 
+import "github.com/google/uuid"
+
 type LoginRequest struct {
 	Email      string `json:"email" binding:"required,email"`
 	Password   string `json:"password" binding:"required,min=8"`
@@ -9,14 +11,22 @@ type RegisterRequest struct {
 	Email       string `json:"email" binding:"required,email"`
 	Password    string `json:"password" binding:"required,min=8"`
 	NamaLengkap string `json:"nama_lengkap" binding:"required"`
-	NoTelp      string `json:"no_telp" binding:"required"`
+	NoTelp      string `json:"no_telp" binding:"required,max=20"`
 }
 type InternalRegisterRequest struct {
 	Email       string `json:"email" binding:"required,email"`
 	Password    string `json:"password" binding:"required,min=8"`
 	NamaLengkap string `json:"nama_lengkap" binding:"required"`
-	NoTelp      string `json:"no_telp" binding:"required"`
+	NoTelp      string `json:"no_telp" binding:"required,max=20"`
 	Role        string `json:"role" binding:"required,oneof=admin kurir"`
+}
+
+type PelangganAccountResponse struct {
+	IDPelanggan uuid.UUID  `json:"id_pelanggan"`
+	IDUser      *uuid.UUID `json:"id_user"`
+	Alamat      *string    `json:"alamat"`
+	Latitude    *float64   `json:"latitude"`
+	Longitude   *float64   `json:"longitude"`
 }
 
 type LoginResponse struct {

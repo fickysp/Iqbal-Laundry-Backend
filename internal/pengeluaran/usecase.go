@@ -14,9 +14,9 @@ import (
 
 type PengeluaranUsecase interface {
 	Create(ctx context.Context, req CreatePengeluaranRequest) (*model.Pengeluaran, error)
-	GetAll(ctx context.Context, kategori model.KategoriPengeluaran, startDate, endDate *time.Time) ([]model.Pengeluaran, error)
+	GetAll(ctx context.Context, kategori model.KategoriPengeluaran, startDate, endDate *time.Time, page, limit int) ([]model.Pengeluaran, int64, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*model.Pengeluaran, error)
-	Update(ctx context.Context, id uuid.UUID, req UpdatePengeluaranRequest) error
+	Update(ctx context.Context, id uuid.UUID, req UpdatePengeluaranRequest) (*model.Pengeluaran, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 	GetRingkasanLogistikBulanan(ctx context.Context, year int, month time.Month) (*RingkasanLogistikBulananResponse, error)
 }
@@ -55,19 +55,19 @@ func (u *pengeluaranUsecase) Create(ctx context.Context, req CreatePengeluaranRe
 	return pengeluaran, nil
 }
 
-func (u *pengeluaranUsecase) GetAll(ctx context.Context, kategori model.KategoriPengeluaran, startDate, endDate *time.Time) ([]model.Pengeluaran, error) {
+func (u *pengeluaranUsecase) GetAll(ctx context.Context, kategori model.KategoriPengeluaran, startDate, endDate *time.Time, page, limit int) ([]model.Pengeluaran, int64, error) {
 	if startDate != nil && endDate != nil && endDate.Before(*startDate) {
-		return nil, sentinel.ErrInvalidDateRange
+		return nil, 0, sentinel.ErrInvalidDateRange
 	}
 
 	cleanKategori := model.KategoriPengeluaran(strings.ToLower(strings.TrimSpace(string(kategori))))
 
-	list, err := u.repo.FindAll(ctx, cleanKategori, startDate, endDate)
+	list, total, err := u.repo.FindAll(ctx, cleanKategori, startDate, endDate, page, limit)
 	if err != nil {
 		slog.Error("gagal mengambil daftar pengeluaran", "error", err)
-		return nil, sentinel.ErrInternalServerError
+		return nil, 0, sentinel.ErrInternalServerError
 	}
-	return list, nil
+	return list, total, nil
 }
 
 func (u *pengeluaranUsecase) GetByID(ctx context.Context, id uuid.UUID) (*model.Pengeluaran, error) {
@@ -82,18 +82,18 @@ func (u *pengeluaranUsecase) GetByID(ctx context.Context, id uuid.UUID) (*model.
 	return pengeluaran, nil
 }
 
-func (u *pengeluaranUsecase) Update(ctx context.Context, id uuid.UUID, req UpdatePengeluaranRequest) error {
+func (u *pengeluaranUsecase) Update(ctx context.Context, id uuid.UUID, req UpdatePengeluaranRequest) (*model.Pengeluaran, error) {
 	existing, err := u.repo.FindByID(ctx, id)
 	if err != nil {
 		slog.Error("gagal mencari data pengeluaran sebelum update", "error", err, "id_pengeluaran", id)
-		return sentinel.ErrInternalServerError
+		return nil, sentinel.ErrInternalServerError
 	}
 	if existing == nil {
-		return sentinel.ErrPengeluaranNotFound
+		return nil, sentinel.ErrPengeluaranNotFound
 	}
 
 	if req.Nominal != nil && req.Nominal.LessThanOrEqual(decimal.Zero) {
-		return sentinel.ErrInvalidNominal
+		return nil, sentinel.ErrInvalidNominal
 	}
 
 	if req.Kategori != nil {
@@ -107,14 +107,20 @@ func (u *pengeluaranUsecase) Update(ctx context.Context, id uuid.UUID, req Updat
 	}
 
 	if req.Kategori == nil && req.Deskripsi == nil && req.Nominal == nil && req.Tanggal == nil {
-		return nil
+		return existing, nil
 	}
 
 	if err := u.repo.Update(ctx, id, req); err != nil {
 		slog.Error("gagal memperbarui data pengeluaran", "error", err, "id_pengeluaran", id)
-		return err
+		return nil, err
 	}
-	return nil
+
+	updated, err := u.repo.FindByID(ctx, id)
+	if err != nil {
+		slog.Error("gagal mengambil data pengeluaran setelah update", "error", err, "id_pengeluaran", id)
+		return nil, sentinel.ErrInternalServerError
+	}
+	return updated, nil
 }
 
 func (u *pengeluaranUsecase) Delete(ctx context.Context, id uuid.UUID) error {

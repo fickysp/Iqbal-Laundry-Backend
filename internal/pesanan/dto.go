@@ -67,27 +67,29 @@ type KurirBriefResponse struct {
 }
 
 type PesananResponse struct {
-	IDPesanan       uuid.UUID               `json:"id_pesanan"`
-	StatusPesanan   model.StatusPesanan     `json:"status_pesanan"`
-	JenisCucian     string                  `json:"jenis_cucian"`
-	Berat           *float64                `json:"berat,omitempty"`
-	BiayaLogistik   decimal.Decimal         `json:"biaya_logistik"`
-	TotalHarga      *decimal.Decimal        `json:"total_harga"`
-	AlamatJemput    string                  `json:"alamat_jemput"`
-	Latitude        *float64                `json:"latitude,omitempty"`
-	Longitude       *float64                `json:"longitude,omitempty"`
-	JarakKm         *float64                `json:"jarak_km,omitempty"`
-	TanggalSelesai  *time.Time              `json:"tanggal_selesai,omitempty"`
-	CreatedAt       time.Time               `json:"created_at"`
-	UpdatedAt       time.Time               `json:"updated_at"`
-	Layanan         *LayananBriefResponse   `json:"layanan,omitempty"`
-	KurirJemput     *KurirBriefResponse     `json:"kurir_jemput,omitempty"`
-	KurirAntar      *KurirBriefResponse     `json:"kurir_antar,omitempty"`
-	Transaksi       *TransaksiBriefResponse `json:"transaksi,omitempty"`
+	IDPesanan      uuid.UUID               `json:"id_pesanan"`
+	StatusPesanan  model.StatusPesanan     `json:"status_pesanan"`
+	IDKurirJemput  *uuid.UUID              `json:"id_kurir_jemput,omitempty"`
+	IDKurirAntar   *uuid.UUID              `json:"id_kurir_antar,omitempty"`
+	JenisCucian    string                  `json:"jenis_cucian"`
+	Berat          *float64                `json:"berat,omitempty"`
+	BiayaLogistik  decimal.Decimal         `json:"biaya_logistik"`
+	TotalHarga     *decimal.Decimal        `json:"total_harga"`
+	AlamatJemput   string                  `json:"alamat_jemput"`
+	Latitude       *float64                `json:"latitude,omitempty"`
+	Longitude      *float64                `json:"longitude,omitempty"`
+	JarakKm        *float64                `json:"jarak_km,omitempty"`
+	TanggalSelesai *time.Time              `json:"tanggal_selesai,omitempty"`
+	CreatedAt      time.Time               `json:"created_at"`
+	UpdatedAt      time.Time               `json:"updated_at"`
+	Layanan        *LayananBriefResponse   `json:"layanan,omitempty"`
+	KurirJemput    *KurirBriefResponse     `json:"kurir_jemput,omitempty"`
+	KurirAntar     *KurirBriefResponse     `json:"kurir_antar,omitempty"`
+	Transaksi      *TransaksiBriefResponse `json:"transaksi,omitempty"`
 }
 
 type UpdateStatusPesananAdminRequest struct {
-	StatusPesanan model.StatusPesanan `json:"status_pesanan" binding:"required"`
+	StatusPesanan model.StatusPesanan `json:"status_pesanan" binding:"required,oneof=menunggu_penjemputan dijemput diterima diproses siap_diantar sedang_diantar selesai menunggu_pembayaran_batal dibatalkan"`
 	IDKurirJemput *uuid.UUID          `json:"id_kurir_jemput" binding:"omitempty"`
 	IDKurirAntar  *uuid.UUID          `json:"id_kurir_antar" binding:"omitempty"`
 }

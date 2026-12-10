@@ -34,7 +34,7 @@ func (r *layananRepository) Create(ctx context.Context, layanan *model.Layanan) 
 }
 
 func (r *layananRepository) FindAll(ctx context.Context) ([]model.Layanan, error) {
-	var list []model.Layanan
+	list := make([]model.Layanan, 0)
 	if err := r.db.WithContext(ctx).Order("jenis_layanan ASC").Find(&list).Error; err != nil {
 		return nil, err
 	}

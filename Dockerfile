@@ -6,6 +6,7 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -o iqbal-laundry ./cmd/api
 
 FROM alpine:latest
+RUN apk add --no-cache tzdata ca-certificates
 WORKDIR /app
 COPY --from=builder /app/iqbal-laundry .
 EXPOSE 8080

@@ -14,8 +14,8 @@ import (
 
 type AuthUsecase interface {
 	Login(ctx context.Context, jwtSecret, refreshSecret string, req LoginRequest) (*LoginResponse, error)
-	UserRegister(ctx context.Context, req RegisterRequest) error
-	InternalRegister(ctx context.Context, req InternalRegisterRequest) error
+	UserRegister(ctx context.Context, req RegisterRequest) (*LoginResponse, error)
+	InternalRegister(ctx context.Context, req InternalRegisterRequest) (*LoginResponse, error)
 	Logout(ctx context.Context, userId uuid.UUID) error
 	Refresh(ctx context.Context, token, jwtSecret, refreshSecret string) (*RefreshResponse, error)
 }
@@ -46,7 +46,7 @@ func (u *authUsecase) Login(ctx context.Context, jwtSecret, refreshSecret string
 	}
 	if user == nil {
 		slog.Warn("login gagal: user tidak ditemukan", "email", req.Email)
-		return nil, sentinel.ErrUserNotFound
+		return nil, sentinel.ErrInvalidCredentials
 	}
 
 	if !bcrypt.CheckPassword(user.Password, req.Password) {
@@ -62,7 +62,17 @@ func (u *authUsecase) Login(ctx context.Context, jwtSecret, refreshSecret string
 			slog.Error("gagal mengambil data pelanggan", "error", err, "id_user", user.IDUser.String())
 			return nil, errors.New("gagal mengambil data pelanggan")
 		}
-		accountData = pelanggan
+		if pelanggan != nil {
+			accountData = &PelangganAccountResponse{
+				IDPelanggan: pelanggan.IDPelanggan,
+				IDUser:      pelanggan.UserID,
+				Alamat:      pelanggan.Alamat,
+				Latitude:    pelanggan.Latitude,
+				Longitude:   pelanggan.Longitude,
+			}
+		} else {
+			accountData = nil
+		}
 	}
 
 	data := &DataAccount{
@@ -96,19 +106,27 @@ func (u *authUsecase) Login(ctx context.Context, jwtSecret, refreshSecret string
 	}, nil
 }
 
-func (u *authUsecase) UserRegister(ctx context.Context, req RegisterRequest) error {
+func (u *authUsecase) UserRegister(ctx context.Context, req RegisterRequest) (*LoginResponse, error) {
 	result, err := u.authRepo.FindByEmail(ctx, req.Email)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if result != nil {
-		return sentinel.ErrEmailIsUsed
+		return nil, sentinel.ErrEmailIsUsed
+	}
+
+	existingPhone, err := u.authRepo.FindByNoTelp(ctx, req.NoTelp)
+	if err != nil {
+		return nil, err
+	}
+	if existingPhone != nil {
+		return nil, sentinel.ErrPhoneIsUsed
 	}
 
 	passwordHash, err := bcrypt.HashPassword(req.Password)
 	if err != nil {
 		slog.Error("gagal melakukan hash password", "error", err, "email", req.Email)
-		return err
+		return nil, err
 	}
 
 	user := &model.User{
@@ -123,25 +141,46 @@ func (u *authUsecase) UserRegister(ctx context.Context, req RegisterRequest) err
 
 	if err := u.pelangganRepo.RegistrasiPelangganTx(ctx, user, pelanggan); err != nil {
 		slog.Error("gagal mendaftarkan pengguna dan pelanggan", "error", err, "email", req.Email)
-		return err
+		return nil, err
 	}
 
-	return nil
+	return &LoginResponse{
+		ID:    user.IDUser.String(),
+		Email: user.Email,
+		Role:  string(user.Role),
+		Data: DataAccount{
+			Account: &PelangganAccountResponse{
+				IDPelanggan: pelanggan.IDPelanggan,
+				IDUser:      pelanggan.UserID,
+				Alamat:      pelanggan.Alamat,
+				Latitude:    pelanggan.Latitude,
+				Longitude:   pelanggan.Longitude,
+			},
+		},
+	}, nil
 }
 
-func (u *authUsecase) InternalRegister(ctx context.Context, req InternalRegisterRequest) error {
+func (u *authUsecase) InternalRegister(ctx context.Context, req InternalRegisterRequest) (*LoginResponse, error) {
 	result, err := u.authRepo.FindByEmail(ctx, req.Email)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if result != nil {
-		return sentinel.ErrEmailIsUsed
+		return nil, sentinel.ErrEmailIsUsed
+	}
+
+	existingPhone, err := u.authRepo.FindByNoTelp(ctx, req.NoTelp)
+	if err != nil {
+		return nil, err
+	}
+	if existingPhone != nil {
+		return nil, sentinel.ErrPhoneIsUsed
 	}
 
 	passwordHash, err := bcrypt.HashPassword(req.Password)
 	if err != nil {
 		slog.Error("gagal melakukan hash password", "error", err, "email", req.Email)
-		return err
+		return nil, err
 	}
 
 	user := &model.User{
@@ -154,10 +193,17 @@ func (u *authUsecase) InternalRegister(ctx context.Context, req InternalRegister
 
 	if err := u.authRepo.Create(ctx, user); err != nil {
 		slog.Error("gagal mendaftarkan "+string(user.Role), "error", err, "email", req.Email)
-		return err
+		return nil, err
 	}
 
-	return nil
+	return &LoginResponse{
+		ID:    user.IDUser.String(),
+		Email: user.Email,
+		Role:  string(user.Role),
+		Data: DataAccount{
+			Account: nil,
+		},
+	}, nil
 }
 
 func (u *authUsecase) Logout(ctx context.Context, userId uuid.UUID) error {
