@@ -3,6 +3,7 @@ package pengeluaran
 import (
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/helper"
@@ -53,7 +54,7 @@ func (h *PengeluaranHandler) Create(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -61,6 +62,15 @@ func (h *PengeluaranHandler) Create(c *gin.Context) {
 }
 
 func (h *PengeluaranHandler) GetAll(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 100 {
+		limit = 20
+	}
+
 	kategori := model.KategoriPengeluaran(c.Query("kategori"))
 
 	var startDate, endDate *time.Time
@@ -83,17 +93,17 @@ func (h *PengeluaranHandler) GetAll(c *gin.Context) {
 		endDate = &endOfDay
 	}
 
-	res, err := h.usecase.GetAll(c.Request.Context(), kategori, startDate, endDate)
+	res, total, err := h.usecase.GetAll(c.Request.Context(), kategori, startDate, endDate, page, limit)
 	if err != nil {
 		if errors.Is(err, sentinel.ErrInvalidDateRange) {
 			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusOK, "Berhasil mengambil daftar pengeluaran", res)
+	helper.SuccessWithPagination(c, http.StatusOK, "Berhasil mengambil daftar pengeluaran", res, page, limit, total)
 }
 
 func (h *PengeluaranHandler) GetByID(c *gin.Context) {
@@ -109,7 +119,7 @@ func (h *PengeluaranHandler) GetByID(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -133,7 +143,8 @@ func (h *PengeluaranHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if err := h.usecase.Update(c.Request.Context(), id, req); err != nil {
+	res, err := h.usecase.Update(c.Request.Context(), id, req)
+	if err != nil {
 		if errors.Is(err, sentinel.ErrPengeluaranNotFound) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
@@ -142,11 +153,11 @@ func (h *PengeluaranHandler) Update(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusOK, "Data pengeluaran berhasil diperbarui", nil)
+	helper.SuccessResponse(c, http.StatusOK, "Data pengeluaran berhasil diperbarui", res)
 }
 
 func (h *PengeluaranHandler) Delete(c *gin.Context) {
@@ -161,7 +172,7 @@ func (h *PengeluaranHandler) Delete(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -173,10 +184,15 @@ func (h *PengeluaranHandler) GetRingkasanLogistikBulanan(c *gin.Context) {
 	year := now.Year()
 	month := now.Month()
 
-	if periodeParam := c.Query("periode"); periodeParam != "" {
-		parsedPeriode, err := time.Parse("2006-01", periodeParam)
+	bulanParam := c.Query("bulan")
+	if bulanParam == "" {
+		bulanParam = c.Query("periode")
+	}
+
+	if bulanParam != "" {
+		parsedPeriode, err := time.Parse("2006-01", bulanParam)
 		if err != nil {
-			helper.ErrorResponse(c, http.StatusBadRequest, "Format parameter periode harus YYYY-MM (contoh: 2026-11)", "VALIDATION_ERROR", nil)
+			helper.ErrorResponse(c, http.StatusBadRequest, "Format parameter bulan harus YYYY-MM (contoh: 2026-11)", "VALIDATION_ERROR", nil)
 			return
 		}
 		year = parsedPeriode.Year()
@@ -185,9 +201,9 @@ func (h *PengeluaranHandler) GetRingkasanLogistikBulanan(c *gin.Context) {
 
 	res, err := h.usecase.GetRingkasanLogistikBulanan(c.Request.Context(), year, month)
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusOK, "Berhasil mengambil ringkasan pengeluaran logistik bulanan", res)
+	helper.SuccessResponse(c, http.StatusOK, "Berhasil mengambil ringkasan logistik bulanan", res)
 }

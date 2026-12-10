@@ -53,7 +53,7 @@ func (h *KurirHandler) GetAllKurir(c *gin.Context) {
 
 	res, err := h.usecase.GetAllKurir(c.Request.Context(), statusFilter)
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -81,7 +81,7 @@ func (h *KurirHandler) UpdateStatusAktif(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -101,7 +101,7 @@ func (h *KurirHandler) GetTugasHariIni(c *gin.Context) {
 
 	res, err := h.usecase.GetTugasHariIni(c.Request.Context(), kurirID)
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -163,7 +163,7 @@ func (h *KurirHandler) UpdateStatusPesanan(c *gin.Context) {
 		case errors.Is(err, sentinel.ErrInvalidFileFormat):
 			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "INVALID_FILE_FORMAT", nil)
 		default:
-			helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+			helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		}
 		return
 	}

@@ -9,6 +9,7 @@ import (
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/config"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/infrastructure/database"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/auth"
+	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/helper"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/kurir"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/laporan"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/layanan"
@@ -35,11 +36,18 @@ func Start() error {
 	supabaseStorage := supabase.NewSupabaseStorage(cfg.SupabaseURL, cfg.SupabaseKey, cfg.SupabaseBucket)
 
 	logger.InitLogger()
+	helper.InitValidator()
+	if cfg.AppEnv != "production" {
+		if err := database.Seed(db); err != nil {
+			slog.Error("Gagal menjalankan seeder", "error", err)
+		}
+	}
 	if cfg.AppEnv == "production" {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
 	router := gin.Default()
+	router.Use(middleware.CORSMiddleware())
 
 	router.GET("/health", func(c *gin.Context) {
 		c.JSON(200, gin.H{
@@ -70,7 +78,7 @@ func Start() error {
 	pelangganUsecase := pelanggan.NewPelangganUsecase(pelangganRepo)
 	pengeluaranUsecase := pengeluaran.NewPengeluaranUsecase(pengeluaranRepo)
 	pesananUsecase := pesanan.NewPesananUsecase(pesananRepo)
-	transaksiUsecase := transaksi.NewTransaksiUsecase(transaksiRepo)
+	transaksiUsecase := transaksi.NewTransaksiUsecase(transaksiRepo, cfg.MidtransServerKey)
 	laporanUsecase := laporan.NewLaporanUsecase(laporanRepo)
 
 	auth.NewAuthHandler(public, protected, authUsecase, authMiddleware, cfg)

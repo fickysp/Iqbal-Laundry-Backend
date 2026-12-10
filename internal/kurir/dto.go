@@ -24,6 +24,14 @@ type UpdateStatusPesananRequest struct {
 	Catatan       *string `form:"catatan" binding:"omitempty,max=500"`
 }
 
+type KurirListResponse struct {
+	IDUser      uuid.UUID `json:"id_user"`
+	NamaLengkap string    `json:"nama_lengkap"`
+	Email       string    `json:"email"`
+	NoTelp      string    `json:"no_telp"`
+	IsActive    bool      `json:"is_active"`
+}
+
 type TugasKurirResponse struct {
 	IDPesanan     uuid.UUID           `json:"id_pesanan"`
 	JenisTugas    model.TipeTugas     `json:"jenis_tugas"`

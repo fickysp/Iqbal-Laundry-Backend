@@ -14,6 +14,7 @@ import (
 type AuthRepository interface {
 	Create(ctx context.Context, user *model.User) error
 	FindByEmail(ctx context.Context, email string) (*model.User, error)
+	FindByNoTelp(ctx context.Context, noTelp string) (*model.User, error)
 	FindById(ctx context.Context, id string) (*model.User, error)
 	UpdateRefreshToken(ctx context.Context, userID uuid.UUID, refreshToken string) error
 	Logout(ctx context.Context, userID uuid.UUID) error
@@ -34,6 +35,18 @@ func (r *authRepository) Create(ctx context.Context, user *model.User) error {
 func (r *authRepository) FindByEmail(ctx context.Context, email string) (*model.User, error) {
 	var user model.User
 	err := r.db.WithContext(ctx).Where("email = ?", email).First(&user).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &user, nil
+}
+
+func (r *authRepository) FindByNoTelp(ctx context.Context, noTelp string) (*model.User, error) {
+	var user model.User
+	err := r.db.WithContext(ctx).Where("no_telp = ?", noTelp).First(&user).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {
 			return nil, nil

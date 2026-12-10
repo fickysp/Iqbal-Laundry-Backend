@@ -15,7 +15,7 @@ import (
 type PesananRepository interface {
 	CreatePesananTx(ctx context.Context, pesanan *model.Pesanan, pelanggan *model.Pelanggan, transaksi *model.Transaksi) error
 	FindByID(ctx context.Context, id uuid.UUID) (*model.Pesanan, *model.Transaksi, error)
-	FindByUser(ctx context.Context, userID uuid.UUID, page, limit int) ([]model.Pesanan, int64, error)
+	FindByUser(ctx context.Context, userID uuid.UUID, status *model.StatusPesanan, page, limit int) ([]model.Pesanan, int64, error)
 	FindAll(ctx context.Context, status *model.StatusPesanan, page, limit int) ([]model.Pesanan, int64, error)
 	FindLacak(ctx context.Context, idPesanan uuid.UUID) (*model.Pesanan, *model.Transaksi, error)
 	UpdateStatusAdmin(ctx context.Context, idPesanan uuid.UUID, status model.StatusPesanan, idKurirJemput, idKurirAntar *uuid.UUID) error
@@ -78,6 +78,7 @@ func (r *pesananRepository) FindByID(ctx context.Context, id uuid.UUID) (*model.
 		Preload("KurirJemput").
 		Preload("KurirAntar").
 		Preload("Voucher").
+		Preload("BuktiPengiriman").
 		Where("id_pesanan = ?", id).
 		First(&pesanan).Error
 	if err != nil {
@@ -100,22 +101,25 @@ func (r *pesananRepository) FindByID(ctx context.Context, id uuid.UUID) (*model.
 	return &pesanan, &trx, nil
 }
 
-func (r *pesananRepository) FindByUser(ctx context.Context, userID uuid.UUID, page, limit int) ([]model.Pesanan, int64, error) {
+func (r *pesananRepository) FindByUser(ctx context.Context, userID uuid.UUID, status *model.StatusPesanan, page, limit int) ([]model.Pesanan, int64, error) {
 	var pel model.Pelanggan
 	if err := r.db.WithContext(ctx).Where("id_user = ?", userID).First(&pel).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {
-			return nil, 0, nil
+			return make([]model.Pesanan, 0), 0, nil
 		}
 		return nil, 0, err
 	}
 
 	var total int64
 	query := r.db.WithContext(ctx).Model(&model.Pesanan{}).Where("id_pelanggan = ?", pel.IDPelanggan)
+	if status != nil && *status != "" {
+		query = query.Where("status_pesanan = ?", *status)
+	}
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
 
-	var list []model.Pesanan
+	list := make([]model.Pesanan, 0)
 	offset := (page - 1) * limit
 	err := query.
 		Preload("Layanan").
@@ -143,7 +147,7 @@ func (r *pesananRepository) FindAll(ctx context.Context, status *model.StatusPes
 		return nil, 0, err
 	}
 
-	var list []model.Pesanan
+	list := make([]model.Pesanan, 0)
 	offset := (page - 1) * limit
 	err := query.
 		Preload("Pelanggan").

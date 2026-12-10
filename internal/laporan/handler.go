@@ -2,6 +2,7 @@ package laporan
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/helper"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/middleware"
@@ -30,10 +31,16 @@ func NewLaporanHandler(
 
 func (h *LaporanHandler) GetLaporanKeuangan(c *gin.Context) {
 	bulanParam := c.Query("bulan")
+	if bulanParam != "" {
+		if _, err := time.Parse("2006-01", bulanParam); err != nil {
+			helper.ErrorResponse(c, http.StatusBadRequest, "Format parameter bulan harus YYYY-MM (contoh: 2026-11)", "VALIDATION_ERROR", nil)
+			return
+		}
+	}
 
 	res, err := h.usecase.GetLaporanBulanan(c.Request.Context(), bulanParam)
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -43,7 +50,7 @@ func (h *LaporanHandler) GetLaporanKeuangan(c *gin.Context) {
 func (h *LaporanHandler) GetDashboardKPI(c *gin.Context) {
 	res, err := h.usecase.GetDashboardKPI(c.Request.Context())
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 

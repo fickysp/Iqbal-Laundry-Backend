@@ -12,7 +12,7 @@ type User struct {
 	Email        string    `gorm:"type:varchar(255);uniqueIndex;not null" json:"email"`
 	Password     string    `gorm:"type:varchar(255);not null" json:"-"`
 	NamaLengkap  string    `gorm:"type:varchar(255);not null" json:"nama_lengkap"`
-	NoTelp       string    `gorm:"type:varchar(16);not null" json:"no_telp"`
+	NoTelp       string    `gorm:"type:varchar(20);not null" json:"no_telp"`
 	Role         Role      `gorm:"type:varchar(20);default:'user';not null" json:"role"`
 	RefreshToken *string   `gorm:"type:text" json:"-"`
 	IsActive     bool      `gorm:"type:boolean;default:true" json:"is_active"`
