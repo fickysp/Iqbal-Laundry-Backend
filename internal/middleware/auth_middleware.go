@@ -6,18 +6,15 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/helper"
 	myjwt "github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/jwt"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 )
 
-type Response struct {
-	Success bool   `json:"success"`
-	Message string `json:"message"`
-}
-
 type AuthMiddleware interface {
 	RequireToken() gin.HandlerFunc
+	OptionalToken() gin.HandlerFunc
 	RequireRole(allowedRoles ...string) gin.HandlerFunc
 }
 
@@ -31,42 +28,54 @@ func NewAuthMiddleware(jwtSecret string) AuthMiddleware {
 	}
 }
 
+func extractAccessToken(c *gin.Context) string {
+	if accToken, err := c.Cookie("access_token"); err == nil && accToken != "" {
+		return accToken
+	}
+
+	authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+	if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
+		return strings.TrimSpace(authHeader[7:])
+	}
+
+	return ""
+}
+
+func (m *authMiddleware) parseAccessToken(tokenStr string) (*myjwt.Claims, error) {
+	claims := &myjwt.Claims{}
+	token, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (interface{}, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, errors.New("unexpected signing method")
+		}
+		return []byte(m.jwtSecret), nil
+	})
+	if err != nil || token == nil || !token.Valid {
+		return nil, errors.New("invalid token")
+	}
+
+	parsedClaims, ok := token.Claims.(*myjwt.Claims)
+	if !ok || parsedClaims.Type != "access_token" {
+		return nil, errors.New("invalid access token claims")
+	}
+
+	return parsedClaims, nil
+}
+
 func (m *authMiddleware) RequireToken() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		accToken, err := c.Cookie("access_token")
-		if accToken == "" || err != nil {
-			slog.Info("access_token tidak ditemukan pada cookie")
-			c.AbortWithStatusJSON(http.StatusUnauthorized, Response{
-				Success: false,
-				Message: "Access token tidak ditemukan pada cookie",
-			})
+		accToken := extractAccessToken(c)
+		if accToken == "" {
+			slog.Info("access_token tidak ditemukan pada cookie atau header Authorization")
+			helper.ErrorResponse(c, http.StatusUnauthorized, "Access token tidak ditemukan", "UNAUTHORIZED", nil)
+			c.Abort()
 			return
 		}
 
-		claims := &myjwt.Claims{}
-
-		token, err := jwt.ParseWithClaims(accToken, claims, func(t *jwt.Token) (interface{}, error) {
-			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, errors.New("Unexpected signing method")
-			}
-			return []byte(m.jwtSecret), nil
-		})
-
-		if err != nil || token == nil || !token.Valid {
+		claims, err := m.parseAccessToken(accToken)
+		if err != nil {
 			slog.Warn("Validasi access token gagal", "error", err)
-			c.AbortWithStatusJSON(http.StatusUnauthorized, Response{
-				Success: false,
-				Message: "Token tidak valid atau kadaluarsa",
-			})
-			return
-		}
-
-		claims, ok := token.Claims.(*myjwt.Claims)
-		if !ok {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, Response{
-				Success: false,
-				Message: "Gagal memvalidasi klaim token",
-			})
+			helper.ErrorResponse(c, http.StatusUnauthorized, "Token tidak valid atau kadaluarsa", "UNAUTHORIZED", nil)
+			c.Abort()
 			return
 		}
 
@@ -77,15 +86,27 @@ func (m *authMiddleware) RequireToken() gin.HandlerFunc {
 	}
 }
 
+func (m *authMiddleware) OptionalToken() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		accToken := extractAccessToken(c)
+		if accToken != "" {
+			if claims, err := m.parseAccessToken(accToken); err == nil {
+				c.Set("id_user", claims.IDUser)
+				c.Set("role", claims.Role)
+			}
+		}
+
+		c.Next()
+	}
+}
+
 func (m *authMiddleware) RequireRole(allowedRoles ...string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		roleVal, exists := c.Get("role")
 		userRole, ok := roleVal.(string)
 		if !exists || !ok {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, Response{
-				Success: false,
-				Message: "User role tidak ditemukan atau tidak valid",
-			})
+			helper.ErrorResponse(c, http.StatusUnauthorized, "User role tidak ditemukan atau tidak valid", "UNAUTHORIZED", nil)
+			c.Abort()
 			return
 		}
 
@@ -97,9 +118,7 @@ func (m *authMiddleware) RequireRole(allowedRoles ...string) gin.HandlerFunc {
 		}
 
 		slog.Warn("Akses role ditolak", "user_role", userRole, "allowed_roles", allowedRoles)
-		c.AbortWithStatusJSON(http.StatusForbidden, Response{
-			Success: false,
-			Message: "Akses ditolak untuk role ini",
-		})
+		helper.ErrorResponse(c, http.StatusForbidden, "Akses ditolak untuk role ini", "FORBIDDEN", nil)
+		c.Abort()
 	}
 }

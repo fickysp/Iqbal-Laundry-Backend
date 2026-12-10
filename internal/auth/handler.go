@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/config"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/helper"
@@ -85,18 +86,19 @@ func (h *AuthHandler) UserRegister(c *gin.Context) {
 		return
 	}
 
-	if err := h.authUsecase.UserRegister(c.Request.Context(), req); err != nil {
-		if errors.Is(err, sentinel.ErrEmailIsUsed) {
+	resp, err := h.authUsecase.UserRegister(c.Request.Context(), req)
+	if err != nil {
+		if errors.Is(err, sentinel.ErrEmailIsUsed) || errors.Is(err, sentinel.ErrPhoneIsUsed) {
 			helper.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT", nil)
 			return
 		}
 
 		slog.Error("Gagal melakukan registrasi user", "error", err, "email", req.Email)
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusCreated, "Registrasi pengguna berhasil", nil)
+	helper.SuccessResponse(c, http.StatusCreated, "Registrasi pengguna berhasil", resp)
 }
 
 func (h *AuthHandler) InternalRegister(c *gin.Context) {
@@ -110,18 +112,19 @@ func (h *AuthHandler) InternalRegister(c *gin.Context) {
 		return
 	}
 
-	if err := h.authUsecase.InternalRegister(c.Request.Context(), req); err != nil {
-		if errors.Is(err, sentinel.ErrEmailIsUsed) {
+	resp, err := h.authUsecase.InternalRegister(c.Request.Context(), req)
+	if err != nil {
+		if errors.Is(err, sentinel.ErrEmailIsUsed) || errors.Is(err, sentinel.ErrPhoneIsUsed) {
 			helper.ErrorResponse(c, http.StatusConflict, err.Error(), "CONFLICT", nil)
 			return
 		}
 
 		slog.Error("Gagal melakukan registrasi internal", "error", err, "email", req.Email)
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusCreated, "Registrasi "+req.Role+" berhasil", nil)
+	helper.SuccessResponse(c, http.StatusCreated, "Registrasi akun internal berhasil", resp)
 }
 
 func (h *AuthHandler) Login(c *gin.Context) {
@@ -152,7 +155,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 			return
 		}
 
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -169,6 +172,12 @@ func (h *AuthHandler) Login(c *gin.Context) {
 func (h *AuthHandler) Refresh(c *gin.Context) {
 	refreshToken, err := c.Cookie("refresh_token")
 	if err != nil || refreshToken == "" {
+		authHeader := strings.TrimSpace(c.GetHeader("Authorization"))
+		if len(authHeader) > 7 && strings.EqualFold(authHeader[:7], "Bearer ") {
+			refreshToken = strings.TrimSpace(authHeader[7:])
+		}
+	}
+	if refreshToken == "" {
 		helper.ErrorResponse(c, http.StatusUnauthorized, "Refresh token tidak ditemukan", "UNAUTHORIZED", nil)
 		return
 	}
@@ -181,13 +190,13 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 			return
 		}
 
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
 	h.setAuthCookies(c, result.AccessToken, "", "", 0)
 
-	helper.SuccessResponse(c, http.StatusOK, "Token berhasil diperbarui", nil)
+	helper.SuccessResponse(c, http.StatusOK, "Token akses berhasil diperbarui", nil)
 }
 
 func (h *AuthHandler) Logout(c *gin.Context) {
@@ -209,17 +218,17 @@ func (h *AuthHandler) Logout(c *gin.Context) {
 		}
 		userID = parsedID
 	default:
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
 	if err := h.authUsecase.Logout(c.Request.Context(), userID); err != nil {
 		slog.Error("Gagal logout user", "user_id", userID, "error", err)
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
 	h.clearAuthCookies(c)
 
-	helper.SuccessResponse(c, http.StatusOK, "Berhasil logout", nil)
+	helper.SuccessResponse(c, http.StatusOK, "Logout berhasil", nil)
 }

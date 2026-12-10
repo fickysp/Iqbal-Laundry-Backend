@@ -9,22 +9,23 @@ import (
 )
 
 type Config struct {
-	AppEnv         string
-	AppPort        string
-	DBHost         string
-	DBUser         string
-	DBPassword     string
-	DBPort         string
-	DBName         string
-	DBSslmode      string
-	DBTz           string
-	DatabaseURL    string
-	JWTSecret      string
-	RefreshSecret  string
-	SupabaseURL    string
-	SupabaseKey    string
-	SupabaseBucket string
-	FrontendURL    string
+	AppEnv            string
+	AppPort           string
+	DBHost            string
+	DBUser            string
+	DBPassword        string
+	DBPort            string
+	DBName            string
+	DBSslmode         string
+	DBTz              string
+	DatabaseURL       string
+	JWTSecret         string
+	RefreshSecret     string
+	SupabaseURL       string
+	SupabaseKey       string
+	SupabaseBucket    string
+	FrontendURL       string
+	MidtransServerKey string
 }
 
 func Load() *Config {
@@ -33,22 +34,23 @@ func Load() *Config {
 	}
 
 	return &Config{
-		AppEnv:         getEnv("APP_ENV", "development"),
-		AppPort:        getEnv("APP_PORT", "8080"),
-		DBHost:         getEnv("DB_HOST", "localhost"),
-		DBUser:         getEnv("DB_USER", "postgres"),
-		DBPassword:     getEnvOrPanic("DB_PASSWORD"),
-		DBPort:         getEnv("DB_PORT", "5432"),
-		DBSslmode:      getEnv("DB_SSLMODE", "disable"),
-		DBName:         getEnv("DB_NAME", "db-iqbal-laundry"),
-		DBTz:           getEnv("DB_TIMEZONE", "Asia/Jakarta"),
-		DatabaseURL:    getEnvOrPanic("DATABASE_URL"),
-		JWTSecret:      getEnvOrPanic("JWT_SECRET"),
-		RefreshSecret:  getEnvOrPanic("REFRESH_SECRET"),
-		SupabaseURL:    getEnvOrPanic("SUPABASE_URL"),
-		SupabaseKey:    getEnvOrPanic("SUPABASE_KEY"),
-		SupabaseBucket: getEnv("SUPABASE_BUCKET", "uploads"),
-		FrontendURL:    getEnv("FRONTEND_URL", "http://localhost:3000"),
+		AppEnv:            getEnv("APP_ENV", "development"),
+		AppPort:           getEnv("APP_PORT", "8080"),
+		DBHost:            getEnv("DB_HOST", "localhost"),
+		DBUser:            getEnv("DB_USER", "postgres"),
+		DBPassword:        getEnvOrPanic("DB_PASSWORD"),
+		DBPort:            getEnv("DB_PORT", "5432"),
+		DBSslmode:         getEnv("DB_SSLMODE", "disable"),
+		DBName:            getEnv("DB_NAME", "db-iqbal-laundry"),
+		DBTz:              getEnv("DB_TIMEZONE", "Asia/Jakarta"),
+		DatabaseURL:       getEnvOrPanic("DATABASE_URL"),
+		JWTSecret:         getEnvOrPanic("JWT_SECRET"),
+		RefreshSecret:     getEnvOrPanic("REFRESH_SECRET"),
+		SupabaseURL:       getEnvOrPanic("SUPABASE_URL"),
+		SupabaseKey:       getEnvOrPanic("SUPABASE_KEY"),
+		SupabaseBucket:    getEnv("SUPABASE_BUCKET", "uploads"),
+		FrontendURL:       getEnv("FRONTEND_URL", "http://localhost:3000"),
+		MidtransServerKey: getEnv("MIDTRANS_SERVER_KEY", ""),
 	}
 }
 

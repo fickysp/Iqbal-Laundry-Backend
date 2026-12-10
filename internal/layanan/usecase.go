@@ -8,13 +8,14 @@ import (
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/model"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/sentinel"
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 )
 
 type LayananUsecase interface {
 	Create(ctx context.Context, req LayananCreateRequest) (*model.Layanan, error)
 	GetAll(ctx context.Context) ([]model.Layanan, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*model.Layanan, error)
-	Update(ctx context.Context, id uuid.UUID, req UpdateLayananRequest) error
+	Update(ctx context.Context, id uuid.UUID, req UpdateLayananRequest) (*model.Layanan, error)
 	Delete(ctx context.Context, id uuid.UUID) error
 }
 
@@ -27,6 +28,10 @@ func NewLayananUsecase(repo LayananRepository) LayananUsecase {
 }
 
 func (u *layananUsecase) Create(ctx context.Context, req LayananCreateRequest) (*model.Layanan, error) {
+	if req.Tarif.LessThanOrEqual(decimal.Zero) {
+		return nil, sentinel.ErrInvalidTarif
+	}
+
 	jenisClean := strings.Join(strings.Fields(req.JenisLayanan), " ")
 	existing, err := u.repo.FindByJenisLayanan(ctx, jenisClean)
 	if err != nil {
@@ -71,14 +76,18 @@ func (u *layananUsecase) GetByID(ctx context.Context, id uuid.UUID) (*model.Laya
 	return layanan, nil
 }
 
-func (u *layananUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateLayananRequest) error {
+func (u *layananUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateLayananRequest) (*model.Layanan, error) {
 	layanan, err := u.repo.FindByID(ctx, id)
 	if err != nil {
 		slog.Error("gagal mencari layanan sebelum update", "error", err, "id_layanan", id)
-		return sentinel.ErrInternalServerError
+		return nil, sentinel.ErrInternalServerError
 	}
 	if layanan == nil {
-		return sentinel.ErrLayananNotFound
+		return nil, sentinel.ErrLayananNotFound
+	}
+
+	if req.Tarif != nil && req.Tarif.LessThanOrEqual(decimal.Zero) {
+		return nil, sentinel.ErrInvalidTarif
 	}
 
 	if req.JenisLayanan != nil {
@@ -93,24 +102,30 @@ func (u *layananUsecase) Update(ctx context.Context, id uuid.UUID, req UpdateLay
 			existing, err := u.repo.FindByJenisLayanan(ctx, jenisClean)
 			if err != nil {
 				slog.Error("gagal mengecek duplikasi jenis layanan", "error", err, "jenis_layanan", jenisClean)
-				return sentinel.ErrInternalServerError
+				return nil, sentinel.ErrInternalServerError
 			}
 			if existing != nil {
-				return sentinel.ErrLayananNameIsUsed
+				return nil, sentinel.ErrLayananNameIsUsed
 			}
 			req.JenisLayanan = &jenisClean
 		}
-	}	
+	}
 
 	if req.JenisLayanan == nil && req.Tarif == nil {
-		return nil
+		return layanan, nil
 	}
 
 	if err := u.repo.Update(ctx, id, req); err != nil {
 		slog.Error("gagal memperbarui layanan", "error", err, "id_layanan", id)
-		return err
+		return nil, err
 	}
-	return nil
+
+	updated, err := u.repo.FindByID(ctx, id)
+	if err != nil {
+		slog.Error("gagal mengambil layanan setelah update", "error", err, "id_layanan", id)
+		return nil, sentinel.ErrInternalServerError
+	}
+	return updated, nil
 }
 
 func (u *layananUsecase) Delete(ctx context.Context, id uuid.UUID) error {

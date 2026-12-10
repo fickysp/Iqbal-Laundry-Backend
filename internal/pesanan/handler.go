@@ -27,13 +27,13 @@ func NewPesananHandler(
 
 	pubGroup := pubRouter.Group("/pesanan")
 	{
-		pubGroup.POST("", handler.CreatePesanan)
+		pubGroup.POST("", mw.OptionalToken(), handler.CreatePesanan)
 		pubGroup.POST("/lacak", handler.LacakPesanan)
 	}
 
 	protGroup := protRouter.Group("/pesanan")
 	{
-		protGroup.GET("", handler.GetList)
+		protGroup.GET("", mw.RequireRole("user", "admin"), handler.GetList)
 		protGroup.GET("/:id", handler.GetByID)
 		protGroup.PATCH("/:id/status", mw.RequireRole("admin"), handler.UpdateStatusAdmin)
 	}
@@ -64,11 +64,16 @@ func (h *PesananHandler) CreatePesanan(c *gin.Context) {
 
 	res, err := h.usecase.CreatePesanan(c.Request.Context(), userID, req)
 	if err != nil {
-		if errors.Is(err, sentinel.ErrLayananNotFound) {
+		switch {
+		case errors.Is(err, sentinel.ErrLayananNotFound), errors.Is(err, sentinel.ErrVoucherNotFound):
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
-			return
+		case errors.Is(err, sentinel.ErrInvalidVoucherPeriod):
+			helper.ErrorResponse(c, http.StatusBadRequest, "Voucher sudah kedaluwarsa atau belum berlaku", "VALIDATION_ERROR", nil)
+		case errors.Is(err, sentinel.ErrInternalServerError):
+			helper.ErrorResponse(c, http.StatusInternalServerError, err.Error(), "INTERNAL_SERVER_ERROR", nil)
+		default:
+			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
 		}
-		helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
 		return
 	}
 
@@ -89,10 +94,10 @@ func (h *PesananHandler) LacakPesanan(c *gin.Context) {
 	res, err := h.usecase.LacakPesanan(c.Request.Context(), req)
 	if err != nil {
 		if errors.Is(err, sentinel.ErrPesananNotFound) {
-			helper.ErrorResponse(c, http.StatusNotFound, "Informasi pelacakan pesanan tidak ditemukan", "NOT_FOUND", nil)
+			helper.ErrorResponse(c, http.StatusNotFound, "Pesanan tidak ditemukan atau nomor WhatsApp tidak cocok", "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -109,19 +114,19 @@ func (h *PesananHandler) GetList(c *gin.Context) {
 		limit = 20
 	}
 
+	var statusFilter *model.StatusPesanan
+	if st := c.Query("status"); st != "" {
+		parsedStatus := model.StatusPesanan(st)
+		statusFilter = &parsedStatus
+	}
+
 	roleVal, _ := c.Get("role")
 	role, _ := roleVal.(string)
 
 	if role == "admin" {
-		var statusFilter *model.StatusPesanan
-		if st := c.Query("status"); st != "" {
-			parsedStatus := model.StatusPesanan(st)
-			statusFilter = &parsedStatus
-		}
-
 		res, total, err := h.usecase.GetAllPesanan(c.Request.Context(), statusFilter, page, limit)
 		if err != nil {
-			helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+			helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 			return
 		}
 
@@ -135,9 +140,9 @@ func (h *PesananHandler) GetList(c *gin.Context) {
 		return
 	}
 
-	res, total, err := h.usecase.GetPesananSaya(c.Request.Context(), userID, page, limit)
+	res, total, err := h.usecase.GetPesananSaya(c.Request.Context(), userID, statusFilter, page, limit)
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -157,7 +162,7 @@ func (h *PesananHandler) GetByID(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, "Pesanan tidak ditemukan", "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -183,11 +188,14 @@ func (h *PesananHandler) UpdateStatusAdmin(c *gin.Context) {
 
 	res, err := h.usecase.UpdateStatusAdmin(c.Request.Context(), pesananID, req)
 	if err != nil {
-		if errors.Is(err, sentinel.ErrPesananNotFound) {
+		switch {
+		case errors.Is(err, sentinel.ErrPesananNotFound):
 			helper.ErrorResponse(c, http.StatusNotFound, "Pesanan tidak ditemukan", "NOT_FOUND", nil)
-			return
+		case errors.Is(err, sentinel.ErrInvalidStatusOrder):
+			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "INVALID_STATUS_TRANSITION", nil)
+		default:
+			helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
 		return
 	}
 

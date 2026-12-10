@@ -27,16 +27,21 @@ type ErrorPayload struct {
 	Details any    `json:"details,omitempty"`
 }
 
-type Response struct {
+type SuccessPayload struct {
+	Success bool   `json:"success"`
+	Message string `json:"message"`
+	Data    any    `json:"data"`
+	Meta    *Meta  `json:"meta,omitempty"`
+}
+
+type ErrorResponsePayload struct {
 	Success bool          `json:"success"`
 	Message string        `json:"message"`
-	Data    any           `json:"data,omitempty"`
 	Error   *ErrorPayload `json:"error,omitempty"`
-	Meta    *Meta         `json:"meta,omitempty"`
 }
 
 func SuccessResponse(c *gin.Context, statusCode int, message string, data any) {
-	c.JSON(statusCode, Response{
+	c.JSON(statusCode, SuccessPayload{
 		Success: true,
 		Message: message,
 		Data:    data,
@@ -52,7 +57,7 @@ func SuccessWithPagination(c *gin.Context, statusCode int, message string, data 
 		totalPages = 1
 	}
 
-	c.JSON(statusCode, Response{
+	c.JSON(statusCode, SuccessPayload{
 		Success: true,
 		Message: message,
 		Data:    data,
@@ -76,7 +81,7 @@ func ErrorResponse(c *gin.Context, statusCode int, message string, errorCode str
 		}
 	}
 
-	c.JSON(statusCode, Response{
+	c.JSON(statusCode, ErrorResponsePayload{
 		Success: false,
 		Message: message,
 		Error:   errPayload,

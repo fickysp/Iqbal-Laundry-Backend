@@ -42,7 +42,7 @@ func (h *PelangganHandler) GetProfile(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -71,7 +71,7 @@ func (h *PelangganHandler) UpdateProfile(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 

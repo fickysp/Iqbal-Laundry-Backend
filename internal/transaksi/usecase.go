@@ -2,6 +2,9 @@ package transaksi
 
 import (
 	"context"
+	"crypto/sha512"
+	"crypto/subtle"
+	"encoding/hex"
 	"log/slog"
 	"strings"
 	"time"
@@ -18,11 +21,15 @@ type TransaksiUsecase interface {
 }
 
 type transaksiUsecase struct {
-	repo TransaksiRepository
+	repo              TransaksiRepository
+	midtransServerKey string
 }
 
-func NewTransaksiUsecase(repo TransaksiRepository) TransaksiUsecase {
-	return &transaksiUsecase{repo: repo}
+func NewTransaksiUsecase(repo TransaksiRepository, midtransServerKey string) TransaksiUsecase {
+	return &transaksiUsecase{
+		repo:              repo,
+		midtransServerKey: midtransServerKey,
+	}
 }
 
 func (u *transaksiUsecase) ProcessMidtransWebhook(ctx context.Context, payload map[string]any) error {
@@ -30,6 +37,19 @@ func (u *transaksiUsecase) ProcessMidtransWebhook(ctx context.Context, payload m
 	if !ok || orderIDRaw == "" {
 		slog.Warn("midtrans webhook missing order_id", "payload", payload)
 		return nil
+	}
+
+	if u.midtransServerKey != "" {
+		statusCode, _ := payload["status_code"].(string)
+		grossAmount, _ := payload["gross_amount"].(string)
+		signatureKey, _ := payload["signature_key"].(string)
+
+		sum := sha512.Sum512([]byte(orderIDRaw + statusCode + grossAmount + u.midtransServerKey))
+		expectedSig := hex.EncodeToString(sum[:])
+		if signatureKey == "" || subtle.ConstantTimeCompare([]byte(strings.ToLower(signatureKey)), []byte(expectedSig)) != 1 {
+			slog.Warn("midtrans webhook signature mismatch", "order_id", orderIDRaw)
+			return sentinel.ErrUnauthorized
+		}
 	}
 
 	// Parsing order ID (format: "IL-<UUID>" atau UUID langsung)
@@ -85,7 +105,10 @@ func (u *transaksiUsecase) KonfirmasiKasir(ctx context.Context, idTransaksi uuid
 		return nil, sentinel.ErrInternalServerError
 	}
 	if trx == nil {
-		return nil, sentinel.ErrPesananNotFound
+		return nil, sentinel.ErrTransaksiNotFound
+	}
+	if trx.StatusPembayaran != model.PembayaranPending {
+		return nil, sentinel.ErrInvalidStatusPembayaran
 	}
 
 	now := time.Now()
@@ -109,7 +132,7 @@ func (u *transaksiUsecase) GetByPesananID(ctx context.Context, idPesanan uuid.UU
 		return nil, sentinel.ErrInternalServerError
 	}
 	if trx == nil {
-		return nil, sentinel.ErrPesananNotFound
+		return nil, sentinel.ErrTransaksiNotFound
 	}
 
 	return toResponse(trx), nil

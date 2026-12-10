@@ -34,7 +34,6 @@ func NewVoucherHandler(
 	{
 		group.GET("", handler.GetAll)
 		group.GET("/:id", handler.GetByID)
-		group.POST("/validasi", handler.Validate)
 
 		group.POST("", mw.RequireRole("admin"), handler.Create)
 		group.PATCH("/:id", mw.RequireRole("admin"), handler.Update)
@@ -63,7 +62,7 @@ func (h *VoucherHandler) Validate(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusBadRequest, "Voucher sudah kedaluwarsa atau belum berlaku", "VALIDATION_ERROR", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -92,11 +91,11 @@ func (h *VoucherHandler) Create(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusCreated, "Voucher berhasil ditambahkan", res)
+	helper.SuccessResponse(c, http.StatusCreated, "Voucher berhasil dibuat", res)
 }
 
 func (h *VoucherHandler) GetAll(c *gin.Context) {
@@ -104,7 +103,7 @@ func (h *VoucherHandler) GetAll(c *gin.Context) {
 
 	res, err := h.usecase.GetAll(c.Request.Context(), onlyActive)
 	if err != nil {
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -124,7 +123,7 @@ func (h *VoucherHandler) GetByID(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
@@ -148,7 +147,8 @@ func (h *VoucherHandler) Update(c *gin.Context) {
 		return
 	}
 
-	if err := h.usecase.Update(c.Request.Context(), id, req); err != nil {
+	res, err := h.usecase.Update(c.Request.Context(), id, req)
+	if err != nil {
 		if errors.Is(err, sentinel.ErrVoucherNotFound) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
@@ -161,11 +161,11 @@ func (h *VoucherHandler) Update(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusBadRequest, err.Error(), "VALIDATION_ERROR", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 
-	helper.SuccessResponse(c, http.StatusOK, "Voucher berhasil diperbarui", nil)
+	helper.SuccessResponse(c, http.StatusOK, "Voucher berhasil diperbarui", res)
 }
 
 func (h *VoucherHandler) Delete(c *gin.Context) {
@@ -180,7 +180,7 @@ func (h *VoucherHandler) Delete(c *gin.Context) {
 			helper.ErrorResponse(c, http.StatusNotFound, err.Error(), "NOT_FOUND", nil)
 			return
 		}
-		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_ERROR", nil)
+		helper.ErrorResponse(c, http.StatusInternalServerError, sentinel.ErrInternalServerError.Error(), "INTERNAL_SERVER_ERROR", nil)
 		return
 	}
 

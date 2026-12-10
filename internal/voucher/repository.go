@@ -36,7 +36,7 @@ func (r *voucherRepository) Create(ctx context.Context, voucher *model.Voucher) 
 }
 
 func (r *voucherRepository) FindAll(ctx context.Context) ([]model.Voucher, error) {
-	var list []model.Voucher
+	list := make([]model.Voucher, 0)
 	if err := r.db.WithContext(ctx).Order("tanggal_akhir DESC").Find(&list).Error; err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func (r *voucherRepository) FindAll(ctx context.Context) ([]model.Voucher, error
 }
 
 func (r *voucherRepository) FindActive(ctx context.Context, now time.Time) ([]model.Voucher, error) {
-	var list []model.Voucher
+	list := make([]model.Voucher, 0)
 	err := r.db.WithContext(ctx).
 		Where("tanggal_mulai <= ? AND tanggal_akhir >= ?", now, now).
 		Order("tanggal_akhir ASC").

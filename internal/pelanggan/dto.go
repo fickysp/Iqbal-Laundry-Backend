@@ -7,9 +7,9 @@ type PelangganResponse struct {
 	NamaLengkap string    `json:"nama_lengkap"`
 	Email       string    `json:"email"`
 	NoTelp      string    `json:"no_telp"`
-	Alamat      *string   `json:"alamat,omitempty"`
-	Latitude    *float64  `json:"latitude,omitempty"`
-	Longitude   *float64  `json:"longitude,omitempty"`
+	Alamat      *string   `json:"alamat"`
+	Latitude    *float64  `json:"latitude"`
+	Longitude   *float64  `json:"longitude"`
 }
 
 type UpdatePelangganProfileRequest struct {

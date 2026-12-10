@@ -15,14 +15,14 @@ type DefaultResponse struct {
 }
 
 type CreatePengeluaranRequest struct {
-	Kategori  model.KategoriPengeluaran `json:"kategori" binding:"required"`
+	Kategori  model.KategoriPengeluaran `json:"kategori" binding:"required,oneof=bensin_kurir tenaga_kurir bahan_laundry operasional"`
 	Deskripsi string                    `json:"deskripsi" binding:"required,max=255"`
 	Nominal   decimal.Decimal           `json:"nominal" binding:"required"`
 	Tanggal   *time.Time                `json:"tanggal" binding:"omitempty"`
 }
 
 type UpdatePengeluaranRequest struct {
-	Kategori  *model.KategoriPengeluaran `json:"kategori" binding:"omitempty"`
+	Kategori  *model.KategoriPengeluaran `json:"kategori" binding:"omitempty,oneof=bensin_kurir tenaga_kurir bahan_laundry operasional"`
 	Deskripsi *string                    `json:"deskripsi" binding:"omitempty,max=255"`
 	Nominal   *decimal.Decimal           `json:"nominal" binding:"omitempty"`
 	Tanggal   *time.Time                 `json:"tanggal" binding:"omitempty"`
