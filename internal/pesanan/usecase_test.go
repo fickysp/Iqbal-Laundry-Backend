@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/model"
+	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/midtrans"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/sentinel"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -61,6 +62,15 @@ func (m *mockPesananRepo) UpdateStatusAdmin(ctx context.Context, idPesanan uuid.
 	m.pesanan.StatusPesanan = status
 	m.pesanan.IDKurirJemput = idKurirJemput
 	m.pesanan.IDKurirAntar = idKurirAntar
+	return nil
+}
+
+func (m *mockPesananRepo) UpdateTransaksiSnap(ctx context.Context, idTransaksi uuid.UUID, midtransOrderID, snapToken, snapURL string) error {
+	if m.trx != nil && m.trx.IDTransaksi == idTransaksi {
+		m.trx.MidtransOrderID = midtransOrderID
+		m.trx.SnapToken = snapToken
+		m.trx.SnapURL = snapURL
+	}
 	return nil
 }
 
@@ -183,5 +193,65 @@ func TestGuestCheckoutAndLacak(t *testing.T) {
 	}
 	if lacak.NoTelpDisamarkan != "0812****7899" {
 		t.Fatalf("unexpected masked phone: %s", lacak.NoTelpDisamarkan)
+	}
+}
+
+type mockMidtransClient struct {
+	configured bool
+	snapResp   *midtrans.SnapResponse
+	snapErr    error
+	lastReq    midtrans.SnapRequest
+}
+
+func (m *mockMidtransClient) IsConfigured() bool { return m.configured }
+func (m *mockMidtransClient) CreateSnapTransaction(ctx context.Context, req midtrans.SnapRequest) (*midtrans.SnapResponse, error) {
+	m.lastReq = req
+	return m.snapResp, m.snapErr
+}
+func (m *mockMidtransClient) GetTransactionStatus(ctx context.Context, orderID string) (*midtrans.TransactionStatusResponse, error) {
+	return nil, nil
+}
+
+func TestCreatePesananGeneratesSnapToken(t *testing.T) {
+	layananID := uuid.New()
+	repo := &mockPesananRepo{
+		layanan: &model.Layanan{
+			IDLayanan:    layananID,
+			JenisLayanan: "Cuci Setrika",
+			Tarif:        decimal.NewFromInt(10000),
+		},
+	}
+	mt := &mockMidtransClient{
+		configured: true,
+		snapResp: &midtrans.SnapResponse{
+			Token:       "snap-tok-123",
+			RedirectURL: "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-tok-123",
+		},
+	}
+	uc := NewPesananUsecaseWithPayment(repo, mt, "https://laundry.example.com")
+
+	nama := "Budi"
+	telp := "081234567890"
+	berat := 2.0
+	res, err := uc.CreatePesanan(context.Background(), nil, CreatePesananRequest{
+		IDLayanan:      layananID,
+		JenisCucian:    "Kemeja",
+		BeratPerkiraan: &berat,
+		AlamatJemput:   "Jl. Merdeka 10",
+		NamaPemesan:    &nama,
+		NoTelp:         &telp,
+	})
+	if err != nil {
+		t.Fatalf("CreatePesanan failed: %v", err)
+	}
+	if res.Transaksi == nil || res.Transaksi.SnapToken != "snap-tok-123" || res.Transaksi.SnapURL == "" {
+		t.Fatalf("expected SnapToken and SnapURL on response, got %+v", res.Transaksi)
+	}
+	// 2 kg * 10.000 + 5.000 logistik = 25.000
+	if mt.lastReq.TransactionDetails.GrossAmount != 25000 {
+		t.Fatalf("expected GrossAmount 25000, got %d", mt.lastReq.TransactionDetails.GrossAmount)
+	}
+	if mt.lastReq.Callbacks == nil || mt.lastReq.Callbacks.Finish == "" {
+		t.Fatalf("expected finish callback URL to be set")
 	}
 }

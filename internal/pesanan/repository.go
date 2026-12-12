@@ -19,6 +19,7 @@ type PesananRepository interface {
 	FindAll(ctx context.Context, status *model.StatusPesanan, page, limit int) ([]model.Pesanan, int64, error)
 	FindLacak(ctx context.Context, idPesanan uuid.UUID) (*model.Pesanan, *model.Transaksi, error)
 	UpdateStatusAdmin(ctx context.Context, idPesanan uuid.UUID, status model.StatusPesanan, idKurirJemput, idKurirAntar *uuid.UUID) error
+	UpdateTransaksiSnap(ctx context.Context, idTransaksi uuid.UUID, midtransOrderID, snapToken, snapURL string) error
 	FindPelangganByUserID(ctx context.Context, userID uuid.UUID) (*model.Pelanggan, error)
 	FindLayananByID(ctx context.Context, id uuid.UUID) (*model.Layanan, error)
 	FindVoucherByID(ctx context.Context, id uuid.UUID) (*model.Voucher, error)
@@ -198,6 +199,16 @@ func (r *pesananRepository) UpdateStatusAdmin(
 		return sentinel.ErrPesananNotFound
 	}
 	return nil
+}
+
+func (r *pesananRepository) UpdateTransaksiSnap(ctx context.Context, idTransaksi uuid.UUID, midtransOrderID, snapToken, snapURL string) error {
+	return r.db.WithContext(ctx).Model(&model.Transaksi{}).
+		Where("id_transaksi = ?", idTransaksi).
+		Updates(map[string]any{
+			"midtrans_order_id": midtransOrderID,
+			"snap_token":        snapToken,
+			"snap_url":          snapURL,
+		}).Error
 }
 
 func (r *pesananRepository) FindPelangganByUserID(ctx context.Context, userID uuid.UUID) (*model.Pelanggan, error) {

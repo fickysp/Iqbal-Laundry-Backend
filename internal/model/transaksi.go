@@ -14,6 +14,7 @@ type Transaksi struct {
 	Nominal          decimal.Decimal  `gorm:"type:decimal(12,2);not null" json:"nominal"`
 	MetodePembayaran *string          `gorm:"type:varchar(100)" json:"metode_pembayaran,omitempty"`
 	StatusPembayaran StatusPembayaran `gorm:"type:varchar(50);default:'pending';not null" json:"status_pembayaran"`
+	MidtransOrderID  string           `gorm:"type:varchar(100);index" json:"midtrans_order_id,omitempty"`
 	SnapToken        string           `gorm:"type:text" json:"snap_token,omitempty"`
 	SnapURL          string           `gorm:"type:text" json:"snap_url,omitempty"`
 	WaktuBayar       *time.Time       `gorm:"type:timestamptz" json:"waktu_bayar,omitempty"`
