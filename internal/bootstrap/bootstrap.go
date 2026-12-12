@@ -20,6 +20,7 @@ import (
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/transaksi"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/voucher"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/logger"
+	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/midtrans"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/supabase"
 	"github.com/gin-gonic/gin"
 )
@@ -34,6 +35,7 @@ func Start() error {
 	db := database.Connect(cfg)
 	authMiddleware := middleware.NewAuthMiddleware(cfg.JWTSecret)
 	supabaseStorage := supabase.NewSupabaseStorage(cfg.SupabaseURL, cfg.SupabaseKey, cfg.SupabaseBucket)
+	midtransClient := midtrans.NewClient(cfg.MidtransServerKey, cfg.MidtransIsProduction)
 
 	logger.InitLogger()
 	helper.InitValidator()
@@ -77,8 +79,15 @@ func Start() error {
 	kurirUsecase := kurir.NewKurirUsecase(kurirRepo, supabaseStorage)
 	pelangganUsecase := pelanggan.NewPelangganUsecase(pelangganRepo)
 	pengeluaranUsecase := pengeluaran.NewPengeluaranUsecase(pengeluaranRepo)
-	pesananUsecase := pesanan.NewPesananUsecase(pesananRepo)
-	transaksiUsecase := transaksi.NewTransaksiUsecase(transaksiRepo, cfg.MidtransServerKey)
+	pesananUsecase := pesanan.NewPesananUsecaseWithPayment(pesananRepo, midtransClient, cfg.FrontendURL)
+	transaksiUsecase := transaksi.NewTransaksiUsecaseWithGateway(
+		transaksiRepo,
+		cfg.MidtransServerKey,
+		cfg.MidtransClientKey,
+		cfg.MidtransIsProduction,
+		cfg.FrontendURL,
+		midtransClient,
+	)
 	laporanUsecase := laporan.NewLaporanUsecase(laporanRepo)
 
 	auth.NewAuthHandler(public, protected, authUsecase, authMiddleware, cfg)

@@ -3,11 +3,13 @@ package pesanan
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/internal/model"
+	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/midtrans"
 	"github.com/fickysp/Iqbal-Laundry-Backend.git/pkg/sentinel"
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -23,11 +25,21 @@ type PesananUsecase interface {
 }
 
 type pesananUsecase struct {
-	repo PesananRepository
+	repo          PesananRepository
+	paymentClient midtrans.Client
+	frontendURL   string
 }
 
 func NewPesananUsecase(repo PesananRepository) PesananUsecase {
 	return &pesananUsecase{repo: repo}
+}
+
+func NewPesananUsecaseWithPayment(repo PesananRepository, paymentClient midtrans.Client, frontendURL string) PesananUsecase {
+	return &pesananUsecase{
+		repo:          repo,
+		paymentClient: paymentClient,
+		frontendURL:   strings.TrimRight(strings.TrimSpace(frontendURL), "/"),
+	}
 }
 
 func (u *pesananUsecase) CreatePesanan(ctx context.Context, userID *uuid.UUID, req CreatePesananRequest) (*PesananResponse, error) {
@@ -144,7 +156,109 @@ func (u *pesananUsecase) CreatePesanan(ctx context.Context, userID *uuid.UUID, r
 		return nil, sentinel.ErrInternalServerError
 	}
 
+	u.tryInitMidtransSnap(ctx, pesanan, pel, layanan, transaksi, req.MetodePembayaran)
+
 	return u.GetByID(ctx, pesananID)
+}
+
+func (u *pesananUsecase) tryInitMidtransSnap(
+	ctx context.Context,
+	pesanan *model.Pesanan,
+	pel *model.Pelanggan,
+	layanan *model.Layanan,
+	transaksi *model.Transaksi,
+	metode *string,
+) {
+	if u.paymentClient == nil || !u.paymentClient.IsConfigured() {
+		return
+	}
+	if isCashPayment(metode) {
+		return
+	}
+	grossAmount := transaksi.Nominal.Round(0).IntPart()
+	if grossAmount <= 0 {
+		return
+	}
+
+	orderID := "IL-" + pesanan.IDPesanan.String()
+	customer := buildCustomerDetails(pel)
+	var callbacks *midtrans.Callbacks
+	if u.frontendURL != "" {
+		callbacks = &midtrans.Callbacks{
+			Finish: u.frontendURL + "/pesanan/" + pesanan.IDPesanan.String(),
+		}
+	}
+
+	itemName := fmt.Sprintf("%s (%.2f kg)", layanan.JenisLayanan, *pesanan.Berat)
+	snapReq := midtrans.SnapRequest{
+		TransactionDetails: midtrans.TransactionDetails{
+			OrderID:     orderID,
+			GrossAmount: grossAmount,
+		},
+		ItemDetails: []midtrans.ItemDetail{
+			{
+				ID:       midtrans.TruncateField(layanan.IDLayanan.String(), 50),
+				Price:    grossAmount,
+				Quantity: 1,
+				Name:     midtrans.TruncateField(itemName, 50),
+			},
+		},
+		CustomerDetails: customer,
+		Callbacks:       callbacks,
+	}
+
+	snapResp, err := u.paymentClient.CreateSnapTransaction(ctx, snapReq)
+	if err != nil {
+		slog.Warn("gagal membuat transaksi snap midtrans saat checkout, pesanan tetap tersimpan",
+			"error", err,
+			"id_pesanan", pesanan.IDPesanan,
+			"id_transaksi", transaksi.IDTransaksi,
+		)
+		return
+	}
+
+	if err := u.repo.UpdateTransaksiSnap(ctx, transaksi.IDTransaksi, orderID, snapResp.Token, snapResp.RedirectURL); err != nil {
+		slog.Warn("gagal menyimpan snap token ke database",
+			"error", err,
+			"id_transaksi", transaksi.IDTransaksi,
+		)
+	}
+}
+
+func isCashPayment(metode *string) bool {
+	if metode == nil {
+		return false
+	}
+	m := strings.ToLower(strings.TrimSpace(*metode))
+	switch m {
+	case "tunai", "cash", "tunai_counter", "cod":
+		return true
+	default:
+		return false
+	}
+}
+
+func buildCustomerDetails(pel *model.Pelanggan) *midtrans.CustomerDetails {
+	if pel == nil {
+		return nil
+	}
+	details := &midtrans.CustomerDetails{}
+	if pel.User != nil {
+		details.FirstName = midtrans.TruncateField(pel.User.NamaLengkap, 255)
+		details.Email = midtrans.TruncateField(pel.User.Email, 255)
+		details.Phone = midtrans.TruncateField(pel.User.NoTelp, 255)
+	} else {
+		if pel.NamaTamu != nil {
+			details.FirstName = midtrans.TruncateField(*pel.NamaTamu, 255)
+		}
+		if pel.NoTelp != nil {
+			details.Phone = midtrans.TruncateField(*pel.NoTelp, 255)
+		}
+	}
+	if details.FirstName == "" && details.Email == "" && details.Phone == "" {
+		return nil
+	}
+	return details
 }
 
 func (u *pesananUsecase) LacakPesanan(ctx context.Context, req LacakPesananRequest) (*LacakPesananResponse, error) {

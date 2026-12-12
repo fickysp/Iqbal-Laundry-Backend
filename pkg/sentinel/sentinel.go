@@ -29,10 +29,13 @@ var (
 	ErrInvalidDateRange    = errors.New("rentang tanggal tidak valid")
 
 	// Kurir, Pesanan, Transaksi, & Storage
-	ErrPesananNotFound         = errors.New("pesanan tidak ditemukan")
-	ErrTransaksiNotFound       = errors.New("transaksi tidak ditemukan")
-	ErrInvalidStatusPembayaran = errors.New("perubahan status pembayaran tidak valid")
-	ErrForbiddenOrderAccess    = errors.New("anda tidak memiliki akses ke pesanan ini")
+	ErrPesananNotFound            = errors.New("pesanan tidak ditemukan")
+	ErrTransaksiNotFound          = errors.New("transaksi tidak ditemukan")
+	ErrInvalidStatusPembayaran    = errors.New("perubahan status pembayaran tidak valid")
+	ErrPaymentGatewayNotConfigured = errors.New("konfigurasi payment gateway midtrans belum lengkap")
+	ErrPaymentGatewayFailed       = errors.New("gagal berkomunikasi dengan payment gateway")
+	ErrInvalidPaymentAmount       = errors.New("nominal pembayaran harus lebih besar dari 0")
+	ErrForbiddenOrderAccess       = errors.New("anda tidak memiliki akses ke pesanan ini")
 	ErrInvalidStatusOrder      = errors.New("perubahan status pesanan tidak valid")
 	ErrBuktiFotoRequired       = errors.New("foto bukti serah-terima wajib dilampirkan")
 	ErrInvalidFileFormat       = errors.New("format file harus berupa .jpg, .jpeg, .png, atau .webp")
